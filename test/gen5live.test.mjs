@@ -461,3 +461,27 @@ test('Black: Rotom\'s forms – the form is read, and the battle panel gets the 
   assert.equal(spriteUrl(479, { gen: 5 }), '/sprites/gen5/479.png');
   assert.equal(spriteUrl(646, { gen: 5, form: 2, shiny: true }), '/sprites/gen5shiny/10022.png', 'Black Kyurem');
 });
+
+test('Boundless Black 2 (IMWE): its own entry, its party further on, its own species index → National Dex', () => {
+  // the header names it (Black 2's title with the hack's code) – and Black 2 is never read as it
+  const e = findEntry(TABLE, { platform: 'nds', code: 'IMWE', title: 'POKEMON B2' });
+  assert.equal(e?.id, 'black2_boundless');
+  assert.equal(findEntry(TABLE, { platform: 'nds', code: 'IREO', title: 'POKEMON B2' })?.id, 'black2_us');
+  // the party block 0xD0 later behind the main pointer than Black 2's (pointer + 0x197F0 instead of + 0x19720)
+  const core = 0x02000000 + 0x200000 + 0x197f8 - 8;
+  const m = memory();
+  m.write(0x02000024, [0x00, 0x00, 0x20, 0x02]);
+  // Tepig (as retail) and the hack's index 969 – Pawmi, #921 – with a held item of its own (639: a Mega Stone)
+  m.write(core, [6, 0, 0, 0, 2, 0, 0, 0, ...pk5({ pid: 0x11112222, species: 498 }), ...pk5({ pid: 0x33334444, species: 969, item: 639 })]);
+  const map = [];
+  for (let i = 0; i <= 649; i++) map[i] = i;
+  map[969] = 921;
+  const items = [];
+  items[639] = 'Gengarite';
+  const TT = T.withSpecies({ gen: 5, engine: 'own', map, unknown: {} }, { items: { names: items } });
+  const r = readLiveParty(e, m.read, TT, {});
+  assert.deepEqual(r.party.map((x) => x.species), [498, 921]);
+  assert.equal(r.party[1].itemName, 'Gengarite');
+  // without the hack's table an index past 649 is no Pokémon: nothing is made up
+  assert.equal(readLiveParty(e, m.read, T, {})?.party, undefined);
+});

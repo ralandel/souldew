@@ -10,6 +10,8 @@
 // through SaveBlock1 (shared/live/parse.mjs, location.mjs, web/views/play.mjs) – or says the hack isn't supported.
 
 import { hasMega, megaXY } from '../forms.mjs';
+import { ndsHeader, listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
+import { gen5Messages } from './romloc.mjs';
 
 /** Gen 3 text → string (null when a byte isn't a character of the table). */
 function decode(rom, o, n, table) {
@@ -214,6 +216,7 @@ export function gen3SpeciesMap(names, vanilla, dexNames, otherNames = []) {
  */
 export function romSpecies(rom, opts = {}) {
   try {
+    if (rom && rom.length >= 0x200 && !(rom[0xb2] === 0x96 && rom[3] === 0xea)) return gen5Species(rom, opts);
     if (!rom || rom.length < 0x200 || rom[0xb2] !== 0x96 || rom[3] !== 0xea) return null;
     const t = gen3SpeciesNames(rom, opts.gen3Charset);
     if (!t) return null;
@@ -227,6 +230,70 @@ export function romSpecies(rom, opts = {}) {
     if (m.changed) Object.assign(out, { map: m.map, unknown: m.unknown });
     if (m.forms) out.forms = m.forms;
     return out;
+  } catch {
+    return null;
+  }
+}
+
+// Black 2/White 2's texts (a/0/0/2): species names, item names, move names, ability names
+const B2W2_TEXT = { species: 90, items: 64, moves: 403, abilities: 374 };
+// the retail table: 649 species, then the egg, the bad egg and the props the field scripts use as Pokémon (650–708)
+const B2W2_RETAIL = 709;
+
+/** Black 2/White 2 ROM (or a hack that kept its texts) → its texts by B2W2_TEXT kind, or null. */
+function b2w2Texts(rom) {
+  const h = ndsHeader(rom);
+  // (IMW: Boundless Black 2 – a hack of Black 2 with a game code of its own)
+  if (!/^(IRE|IRD|IMW)/.test(h.code)) return null;
+  const msg = ndsFile(rom, 'a/0/0/2', listNdsFiles(rom));
+  if (!msg) return null;
+  const banks = parseNarc(msg);
+  const out = {};
+  for (const [k, i] of Object.entries(B2W2_TEXT)) {
+    const list = banks[i] ? gen5Messages(banks[i]) : [];
+    while (list.length && !list[list.length - 1]) list.pop();
+    out[k] = list;
+  }
+  return out;
+}
+
+/**
+ * Gen 5 (Black 2/White 2 and their hacks): a retail game keeps the National Dex number in its Pokémon struct, and so
+ * does a hack that only changed the Pokémon. A hack that added later generations (Boundless Black 2: 1,085 names – its
+ * Gen 6–9 Pokémon after the retail props, 710 Froakie … 1085 Pecharunt, in an order of its own) stores its own index:
+ * mapped by name like an expanded GBA engine's (10 letters: "Fletchindr", "ScreamTail" – gen3SpeciesMap). The retail
+ * egg and props (650–708) are no Pokémon. → { gen: 5, engine: 'own', count, changed, map, unknown, source } or null
+ * (a retail-sized table: nothing to map).
+ */
+function gen5Species(rom, opts = {}) {
+  const t = b2w2Texts(rom);
+  // (the Gen 5 font's ♂ and ♀ come out of the text as ⑭ and ⑮: "Nidoran⑮")
+  const names = t?.species?.map((s) => s.replace(/⑭/g, '♂').replace(/⑮/g, '♀'));
+  if (!names || names.length <= B2W2_RETAIL || names.length > 4096) return null;
+  const vanilla = Array.from({ length: 650 }, (_, i) => i);
+  const m = gen3SpeciesMap(names, vanilla, opts.dexNames || [], opts.dexNamesOther || []);
+  for (let i = 650; i < B2W2_RETAIL && i < names.length; i++) {
+    m.map[i] = 0;
+    delete m.unknown[i];
+  }
+  // (a name left blank between the props and the new Pokémon: no Pokémon either)
+  for (const [i, n] of Object.entries(m.unknown)) if (!String(n).trim()) delete m.unknown[i];
+  const out = { gen: 5, engine: 'own', count: names.length - 1, changed: m.changed, map: m.map, unknown: m.unknown, source: { msg: `a/0/0/2#${B2W2_TEXT.species}` } };
+  if (m.forms) out.forms = m.forms;
+  return out;
+}
+
+/**
+ * A Gen 5 hack's own item, move and ability names (romSpecies() found its own species table): its held items are
+ * numbered its own way past the retail ones (Boundless Black 2: Mega Stones from 639 on), its moves and abilities
+ * past the app's data (moves up to 919, abilities of its own). → { items, moves, abilities } (names by number) or null.
+ */
+export function gen5OwnNames(rom) {
+  try {
+    const t = b2w2Texts(rom);
+    if (!t || t.species.length <= B2W2_RETAIL) return null;
+    const clean = (list) => list.map((s) => (s && !/^[-?]+$/.test(s) ? s : ''));
+    return { items: clean(t.items), moves: clean(t.moves), abilities: clean(t.abilities) };
   } catch {
     return null;
   }

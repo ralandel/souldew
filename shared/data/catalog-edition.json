@@ -46,6 +46,31 @@
       "uncertain": true,
       "uncertainFields": ["features"],
       "ctrFingerprints": ["35ed6cf4e31b255d405069cc51edd2aa20964afe9dfdb263ae0007e2b6613e81"]
+    },
+    {
+      "id": "boundless-black-2",
+      "name": "Pokémon Boundless Black 2",
+      "author": "Boundless team",
+      "baseGameId": "pokemon-black-2",
+      "baseCrc32": "D4427FD1",
+      "system": "nds",
+      "patchFormat": "xdelta",
+      "latestVersion": "1.0.4",
+      "descriptionEn": "A Black 2 hack that adds Johto as a second region and Pokémon up to Generation 9 – 1,025 in all – with the Fairy type and moves and abilities of later generations.",
+      "descriptionDe": "Ein Schwarz-2-Hack mit Johto als zweiter Region und Pokémon bis Generation 9 – 1.025 insgesamt – samt Feen-Typ sowie Attacken und Fähigkeiten späterer Generationen.",
+      "features": ["All Gens 1–9", "Johto as a second region", "Fairy type", "Gen 6–9 moves and abilities"],
+      "difficulty": "casual",
+      "nuzlockeFriendly": true,
+      "uprCompatible": "no",
+      "uprNote": "Game code of its own (IMWE) and expanded species, move, ability and item tables: UPR ZX can't randomize it.",
+      "color": "#1F2A3A",
+      "live": "partial",
+      "notes": "Recognised by its header (Black 2's title 'POKEMON B2' with a game code of its own, IMWE – romTitle/romCode), so every version is. The v1.0.4 xdelta patch applies to Black 2 (USA, Europe) (NDSi Enhanced), CRC32 D4427FD1; result CRC32 22C7214C, 512 MB. Checked in souldew Renaissance 3.0.1-r.2 by hand (fast player): Tepig from Bianca, Hugh's battle, a wild Pawmi (#921, the hack's own index 1-649 aside) caught on Route 19 – filed as 'Route 19'; level caps from its trainers (Cheren 14 … Marlon 57, champion 74). Not checked yet: the badges and the PC boxes.",
+      "uncertain": true,
+      "uncertainFields": ["author", "difficulty", "features"],
+      "romCrc32": ["22C7214C"],
+      "romTitle": "POKEMON B2",
+      "romCode": "IMWE"
     }
   ]
 }

@@ -44,7 +44,7 @@ function helper() {
     // what the play view does (web/views/play.mjs): a GBA ROM's own species table – for an expanded engine also its own
     // item names and move numbers (server/lib/romloc.mjs ownTables3)
     // (and the ROM's types and badge flags: the battle's current types, Gen 3 badges)
-    const T = (entry?.gen === 3 && species ? T0.withSpecies(species, romloc) : T0).withRom(romloc);
+    const T = ((entry?.gen === 3 || (entry?.gen === 5 && species?.gen === 5)) && species ? T0.withSpecies(species, romloc) : T0).withRom(romloc);
     // the app's own run logic (web/lib/run.mjs): every team read goes into a solo Nuzlocke document like the play view's
     // snapshots do – a new catch is filed under its area, named like the place sign names it
     let run = null;
@@ -57,7 +57,7 @@ function helper() {
       data.setRomSpecies?.(romloc?.species || null);
       const doc = new D.RunDoc('matrix');
       doc._persistSoon = () => {};
-      const gen = header.platform === 'nds' ? (/^IR[ABDE]/.test(header.code) ? 5 : 4) : { gb: 1, gbc: header.code ? 2 : 1, gba: 3 }[header.platform];
+      const gen = header.platform === 'nds' ? (/^(IR[ABDE]|IMW)/.test(header.code) ? 5 : 4) : { gb: 1, gbc: header.code ? 2 : 1, gba: 3 }[header.platform];
       run = { R, doc, gen: found?.gen || gen, manifest: { id: 'matrix', mode: 'nuzlocke', name: 'Matrix', players: { p1: { name: 'Matrix' } }, game: { code: header.code, system: header.platform, title: header.title } } };
     } catch (err) {
       run = { error: String(err?.message || err) };

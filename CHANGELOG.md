@@ -2,6 +2,20 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
+## 3.0.1-r.2
+
+**Pokémon Boundless Black 2 est jouable avec suivi en direct.** Ajoute la ROM déjà patchée à ta bibliothèque, ou bien
+Pokémon Noir 2 (USA, Europe) avec le patch `.xdelta` du hack : souldew la reconnaît sous son nom, dans toutes ses
+versions.
+
+- **Équipe, combats et captures** sont lus en direct, y compris les Pokémon de la 6e à la 9e génération que le hack
+  ajoute (un Pohm attrapé Route 19 est bien un Pohm).
+- **Les lieux sont ceux du jeu**, Johto compris : une capture sur la Route 29 est rangée sous « Route 29 ».
+- **Niveaux max** tirés des dresseurs du hack : Tcheren 14 … Amana 57, Maître 74.
+- **Types, objets et capacités** viennent du jeu : le type Fée, les Méga-Gemmes et les capacités récentes ont leur nom.
+- **Pas encore vérifié** : le compte des badges et les boîtes PC. Si l'un des deux te paraît faux, signale-le.
+- **Pas de randomizer** pour ce hack : il n'est pas compatible avec l'outil de souldew.
+
 ## 3.0.1-r.1
 
 **souldew Renaissance passe en 3.0.1** (tous les détails, en anglais, dans la section 3.0.1 juste en dessous).

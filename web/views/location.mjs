@@ -4,7 +4,7 @@
 import { html, useEffect, useRef, useState } from '/vendor/htm-preact.mjs';
 import { useApp } from '../lib/ui.mjs';
 import { t, currentLang } from '../lib/i18n.mjs';
-import { speciesName, gen4data, setRomSpecies, setRomTypes } from '../lib/data.mjs';
+import { speciesName, gen4data, setRomSpecies, setRomTypes, setRomMoves } from '../lib/data.mjs';
 import { readLocation, readMusicInfo, locationLabel, sameLocation, canReadLocation, placeName } from '/shared/live/location.mjs';
 import { watchRomData } from '../lib/romdata.mjs';
 import { pairState, encounter, players as getPlayers, slotsOf, isNuzlocke, isTogether, genOfRun, setRomPlaces, areaForPlace } from '../lib/run.mjs';
@@ -33,6 +33,7 @@ export function loadRomLocations(src) {
   setRomPlaces(null); // (another game's names don't apply any more)
   setRomSpecies(null);
   setRomTypes(null);
+  setRomMoves(null);
   // (the first answer right away; while the server couldn't read the file, it is asked again in the background)
   const p = new Promise((done) => {
     watchRomData(src, (j) => {
@@ -53,6 +54,7 @@ function applyRomData(src, j) {
   setRomPlaces(ROMLOC.data); // catches made now are named like the sign names their place
   setRomSpecies(ROMLOC.species); // a ROM hack's own Pokémon get the game's names
   setRomTypes(j?.types || null); // … and the game's types (names, chart, Fairy, a hack's own)
+  setRomMoves(j?.moveNames || null); // … and a Gen 5 hack's moves past the app's data
 }
 
 
@@ -64,6 +66,7 @@ export function resetRomData() {
   Object.assign(ROMLOC, { src: null, data: null, species: null, wram: null, gbMaps: null, own: null, pending: false, p: null });
   setRomTypes(null);
   setRomSpecies(null);
+  setRomMoves(null);
 }
 
 /** The running ROM's species table (romSpecies(): { engine, map, unknown } – GBA only), null while unknown. */

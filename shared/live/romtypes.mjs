@@ -476,20 +476,27 @@ export function ndsOverlays(rom) {
   return out;
 }
 
-function dsPersonal(rom, gen, files, code) {
+// (sp: a Gen 5 hack's own species table – romspecies.mjs gen5Species: its entries by National Dex number)
+function dsPersonal(rom, gen, files, code, sp = null) {
   const path = gen === 5 ? 'a/0/1/6' : /^IP[KG]$/.test(code) ? 'a/0/0/2' : (files.find((f) => /^poketool\/personal(_\w+)?\/pl_personal\.narc$/.test(f.path)) || files.find((f) => /^poketool\/personal(_\w+)?\/personal\.narc$/.test(f.path)))?.path;
   const narc = path ? ndsFile(rom, path, files) : null;
   if (!narc) return null;
   const parts = parseNarc(narc);
-  const count = gen === 5 ? 649 : 493;
+  const own = gen === 5 && Array.isArray(sp?.map) ? sp.map : null;
+  const count = own ? own.length - 1 : gen === 5 ? 649 : 493;
   if (parts.length < count) return null;
+  const national = (i) => (own ? own[i] || 0 : i);
   const out = [];
   const rates = [];
   for (let i = 1; i <= count; i++) {
-    out[i] = parts[i]?.length > 8 ? [parts[i][6], parts[i][7]] : null;
-    rates[i] = out[i] ? parts[i][8] : 0; // (PKHeX PersonalInfo4/5: CatchRate at 0x08)
+    const id = national(i);
+    if (!id || out[id]) continue;
+    out[id] = parts[i]?.length > 8 ? [parts[i][6], parts[i][7]] : null;
+    rates[id] = out[id] ? parts[i][8] : 0; // (PKHeX PersonalInfo4/5: CatchRate at 0x08)
   }
-  return { path, types: out, rates, forms: gen === 5 ? personalForms(parts, count) : [] };
+  const forms = [];
+  if (gen === 5) personalForms(parts, count).forEach((f, i) => { if (f && national(i)) forms[national(i)] = f; });
+  return { path, types: out, rates, forms };
 }
 
 /**
@@ -691,12 +698,12 @@ function gbTypes(rom) {
   return { gen: g, keys, labels: {}, species, catchRates: catchRatesBy(base.rates, (i) => i, species), chart: c ? chartByKey(c.mult, keys) : null, moves: null, fairy: false, own: 0, source: { baseStats: base.offset, chart: c ? c.offset : null } };
 }
 
-function dsTypes(rom) {
+function dsTypes(rom, opts = {}) {
   const code = String.fromCharCode(...rom.subarray(0x0c, 0x10)).slice(0, 3);
   if (!/^[A-Z0-9]{3}$/.test(code)) return null;
-  const gen = /^IR[ABDE]$/.test(code) ? 5 : 4;
+  const gen = /^(IR[ABDE]|IMW)$/.test(code) ? 5 : 4;
   const files = listNdsFiles(rom);
-  const p = dsPersonal(rom, gen, files, code);
+  const p = dsPersonal(rom, gen, files, code, opts.speciesMap?.gen === 5 ? opts.speciesMap : null);
   if (!p) return null;
   const names = gen === 5 ? TYPES5 : TYPES34;
   // Fairy: a Gen 4 '???' that a Pokémon really has (no retail Pokémon of #1–493 is '???'), Gen 5's type 17

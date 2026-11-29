@@ -139,6 +139,14 @@ export class LiveTables {
   withSpecies(sp, own = null) {
     if (!sp?.map) return this;
     const t = Object.create(this);
+    // a Gen 5 hack with Pokémon of later generations (romspecies.mjs gen5Species – Boundless Black 2): its struct holds
+    // its own index, not the National Dex number; its own item names (server/lib/romloc.mjs ownTables5)
+    if (sp.gen === 5) {
+      t.idx5 = sp.map;
+      t.fake5 = sp.unknown && Object.keys(sp.unknown).length ? sp.unknown : null;
+      t.items5 = own?.items?.names || null;
+      return t;
+    }
     t.idx3 = sp.map;
     t.fake3 = sp.unknown && Object.keys(sp.unknown).length ? sp.unknown : null;
     t.expanded3 = sp.engine === 'expanded';
@@ -854,8 +862,11 @@ function battleStatsOk(d, isEgg) {
 function pkMon(raw, gen, T) {
   const { data: d, checksumOk } = decryptPK4(raw);
   if (!checksumOk) return null;
-  const species = u16le(d, 0x08);
-  if (!species || species > 649) return null;
+  const raw16 = u16le(d, 0x08);
+  // (a Gen 5 hack's own index → National Dex, or one of its own Pokémon – LiveTables.withSpecies)
+  const own5 = gen === 5 && T?.idx5;
+  const species = own5 ? T.idx5[raw16] || (T.fake5?.[raw16] ? FAKEMON + raw16 : 0) : raw16;
+  if (!species || (!own5 && species > 649)) return null;
   if (raw.length > 136 && !battleStatsOk(d, !!(u32le(d, 0x38) & 0x40000000))) return null;
   const pid = u32le(d, 0);
   const tid = u16le(d, 0x0c);
@@ -878,6 +889,9 @@ function pkMon(raw, gen, T) {
     metLocation, eggLocation, metLevel: d[0x84] & 0x7f, gender: ['M', 'F', '-'][(d[0x40] >> 1) & 3],
     shiny: isShiny(pid, ((sid << 16) | tid) >>> 0, T),
     status: gen === 5 ? gen5Status(d[0x88]) : d[0x88], level: d[0x8c], hp: u16le(d, 0x8e), maxHp: u16le(d, 0x90),
+    // (a Gen 5 hack's own index, which its battle structs hold – gen5Struct; its held items by its own names)
+    ...(own5 && raw16 !== species ? { speciesRaw: raw16 } : {}),
+    ...(own5 && T.items5 ? { itemOwn: true, ...(u16le(d, 0x0a) && T.items5[u16le(d, 0x0a)] ? { itemName: T.items5[u16le(d, 0x0a)] } : {}) } : {}),
     // the alternate form (+0x40 bits 3–7: Rotom's appliances, Wormadam's cloaks, Shaymin's Sky Forme … – shared/forms.mjs)
     ...(d[0x40] >> 3 ? { form: d[0x40] >> 3 } : {}),
     // nature, ability, IVs, EVs (shared/monstats.mjs)
@@ -2231,7 +2245,7 @@ function gen5Struct(read, a, m, copies) {
   const maxHp = u16le(b, o + G5MON.maxHp);
   const hp = u16le(b, o + G5MON.hp);
   const level = b[o + G5MON.level];
-  if (u16le(b, o) !== m.species || !maxHp || maxHp > 999 || hp > maxHp || level < 1 || level > 100) return null;
+  if (u16le(b, o) !== (m.speciesRaw ?? m.species) || !maxHp || maxHp > 999 || hp > maxHp || level < 1 || level > 100) return null;
   const pp = u32le(b, 0);
   let inCopy = false;
   for (const [c, n] of copies) {

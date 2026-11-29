@@ -293,7 +293,8 @@ function describeRom(info, cat) {
   // CRC32: a hack shipped as an already-built game (Rising Ruby) is known by its contents' fingerprint (shared/ctr.mjs).
   const hack = (info.crc ? (cat.hacks || []).find((h) => (h.romCrc32 || []).includes(info.crc)) : null)
     || (info.fingerprint ? ctrHackOf(info.fingerprint, cat) : null) || matchHackHeader(info, cat);
-  return { ...info, gameId: m?.game?.id || null, exact: !!m?.exact, hackId: hack?.id || null };
+  // (a hack with a game code of its own – Boundless Black 2's IMWE – matches no game: it is its base game's)
+  return { ...info, gameId: m?.game?.id || hack?.baseGameId || null, exact: !!m?.exact, hackId: hack?.id || null };
 }
 
 /** The catalog hack a 3DS game with this contents fingerprint is (hack.ctrFingerprints), or null. */

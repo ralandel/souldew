@@ -119,7 +119,7 @@ export function shinyFamily(system, code) {
     if (c === 'BPR' || c === 'BPG') return { gen: 3, checks: 4, loops: 1, literals: [6, 7] };
   } else if (system === 'nds') {
     if (['ADA', 'APA', 'CPU', 'IPK', 'IPG'].includes(c)) return { gen: 4, checks: 1, loops: 1, literals: [0, 0] };
-    if (['IRB', 'IRA', 'IRE', 'IRD'].includes(c)) return { gen: 5, checks: 1, loops: 0, literals: [0, 0] };
+    if (['IRB', 'IRA', 'IRE', 'IRD', 'IMW'].includes(c)) return { gen: 5, checks: 1, loops: 0, literals: [0, 0] };
   }
   return null;
 }

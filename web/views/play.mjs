@@ -420,7 +420,7 @@ export function GameSession({ session, mode }) {
   // melonDS with its JIT, mGBA, SameBoy – at full speed with uncapped fast-forward, unless Settings › "Fast player" is
   // off or its part is missing. When it can't start the game, the session switches to the browser emulator by itself.
   const [nativeOn, setNativeOn] = useState(() => !!target.link || (target.system !== '3ds' && status?.config?.nativeCore !== false && !!status?.native?.cores?.[target.system] && !!status?.native?.ids?.[target.system]));
-  const core = target.system === '3ds' ? 'azahar-n3ds' : nativeOn ? status.native.ids[target.system] : isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD)/.test(target.code || '') ? 'desmume' : '';
+  const core = target.system === '3ds' ? 'azahar-n3ds' : nativeOn ? status.native.ids[target.system] : isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD|IMW)/.test(target.code || '') ? 'desmume' : '';
   // What fast-forward really reaches in this game on this computer (lib/reach.mjs), remembered per game and core: the
   // turbo steps it can't reach aren't offered – the highest one then plays as fast as the computer manages.
   // (3DS: "-2" – before 2.7.2 the 3DS player counted the pictures it got, not the frames the game ran, and so measured
@@ -1136,7 +1136,8 @@ export function GameSession({ session, mode }) {
           }
           // A GBA ROM hack on an expanded engine (romspecies.mjs) keeps neither the species numbers nor the RAM layout
           // of the game it was built from: reading it with that game's addresses would show made-up Pokémon. Say so.
-          const sp = entry.gen === 3 ? romSpeciesNow() : null;
+          // (and a Gen 5 hack with Pokémon of later generations: Boundless Black 2 – romspecies.mjs gen5Species)
+          const sp = entry.gen === 3 || (entry.gen === 5 && romSpeciesNow()?.gen === 5) ? romSpeciesNow() : null;
           if (entry.gen <= 3 && !romDataReady()) {
             // (GB and GBA games are read once the ROM's own data is known – a moment after the start: a hack may keep
             // its variables elsewhere or other Pokémon in the slots)
@@ -1606,7 +1607,7 @@ export function GameSession({ session, mode }) {
     const romKey = `${hash(new TextEncoder().encode(target.key)).replace(/\D/g, '')}`;
     const romUrl = `/rom/g${romKey}.${target.system}?src=${encodeURIComponent(target.rom)}`;
     const lay = layout === 'lr' ? '&layout=Left%2FRight&dlayout=left%2Fright' : '';
-    const wcore = isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD)/.test(target.code || '') ? 'desmume' : '';
+    const wcore = isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD|IMW)/.test(target.code || '') ? 'desmume' : '';
     return `/player.html?system=${target.system}${wcore ? `&core=${wcore}` : ''}${lay}${fullTurbo ? '' : '&fullturbo=0'}${wholePixels ? '&px=whole' : ''}&rom=${encodeURIComponent(romUrl)}&name=${encodeURIComponent(target.name)}&save=${encodeURIComponent(target.saveUrl)}&tap=${encodeURIComponent(t('play.tapToStart', 'Click to start'))}`;
   });
   const src = nativeOn && target.system !== '3ds' ? nativeSrc : wasmSrc;

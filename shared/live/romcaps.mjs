@@ -295,6 +295,10 @@ export function gen3Caps(rom, opts = {}) {
  * file holds the members, the level at +2 – a u16 in Gen 4, a byte in Gen 5) and the trainer and class names in
  * the game's text. HeartGold/SoulSilver have a curated list and aren't read here.
  */
+// Black 2/White 2's gym battles in badge order, the Elite Four and the champion – their trainer ids (see dsCaps)
+const B2W2_BOSS_SLOTS = [764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776];
+const b2w2Code = (code) => /^(IR[DE]|IMW)$/.test(code);
+
 export function dsCaps(rom, opts = {}) {
   const code = String.fromCharCode(...rom.subarray(0x0c, 0x10)).slice(0, 3);
   if (!/^[A-Z0-9]{3}$/.test(code)) return { why: 'not a DS game' };
@@ -304,9 +308,9 @@ export function dsCaps(rom, opts = {}) {
   let trp;
   let texts;
   let gen;
-  if (/^IR[ABDE]$/.test(code)) {
+  if (/^(IR[ABDE]|IMW)$/.test(code)) {
     gen = 5;
-    const b2 = /^IR[DE]$/.test(code);
+    const b2 = /^(IR[DE]|IMW)$/.test(code);
     trd = ndsFile(rom, b2 ? 'a/0/9/1' : 'a/0/9/2', files);
     trp = ndsFile(rom, b2 ? 'a/0/9/2' : 'a/0/9/3', files);
     texts = ndsFile(rom, 'a/0/0/2', files);
@@ -331,7 +335,8 @@ export function dsCaps(rom, opts = {}) {
   // the class names: a short text with leader and champion classes
   const strings = msgs.map((m) => (m.length <= 600000 ? read(m) : []));
   // (the one with most such classes: Gen 5 has a class per leader)
-  const bossCount = (s) => (s.length >= 30 && s.length < 400 && s.some((x) => bossKind(x) === 'leader') && s.some((x) => bossKind(x) === 'champion') ? s.filter(bossKind).length : 0);
+  // (up to 600 classes: Boundless Black 2 has 445)
+  const bossCount = (s) => (s.length >= 30 && s.length < 600 && s.some((x) => bossKind(x) === 'leader') && s.some((x) => bossKind(x) === 'champion') ? s.filter(bossKind).length : 0);
   const classes = strings.reduce((a, s) => (bossCount(s) > (a ? bossCount(a) : 0) ? s : a), null);
   if (!classes) return { why: 'no trainer class names' };
   // the trainer names: of the texts with about a string per trainer (a game may have more: Renegade Platinum 1201 for
@@ -352,6 +357,9 @@ export function dsCaps(rom, opts = {}) {
       for (const x of got) if (proper(x)) distinct.add(x);
     }
     score += distinct.size * 10; // (a text of placeholders – "dmy" for everyone – names nobody)
+    // (exactly one string per trainer: the trainer names – Boundless Black 2's species names, one for each of its 1,085
+    // Pokémon, are about as many as its 1,272 trainers and all proper names too)
+    if (s.length === data.length) score *= 2;
     if (score > 0 && (!names || score > names.score)) names = { list: s, score };
   }
   if (!names) return { why: 'no trainer names' };
@@ -378,7 +386,19 @@ export function dsCaps(rom, opts = {}) {
     }
     if (ace) bosses.push({ id: i, kind, name: names.list[i] || '', ace });
   }
-  const r = capsFrom(bosses);
+  let r = capsFrom(bosses);
+  // A Black 2/White 2 hack with more leaders than the eight (Boundless Black 2: Johto's after the game, and leaders of
+  // other regions as side fights – 26 in all): the eight gym battles in the retail trainer slots, which give the
+  // badges in order (764 Cheren … 771 Marlon, then the Elite Four 772–775 and the champion 776) – when every one of
+  // them is still a leader, an Elite Four member and the champion
+  if (!r.caps && b2w2Code(code)) {
+    const slot = new Map(bosses.map((b) => [b.id, b]));
+    const kinds = B2W2_BOSS_SLOTS.map((id) => slot.get(id)?.kind);
+    if (kinds.every((k, i) => k === (i < 8 ? 'leader' : i < 12 ? 'elite' : 'champion'))) {
+      const own = capsFrom(B2W2_BOSS_SLOTS.map((id, i) => ({ ...slot.get(id), ...(i < 8 ? { badge: i } : {}) })));
+      if (own.caps) r = { ...own, slots: 'b2w2' };
+    }
+  }
   if (opts.debug) r.bosses = bosses;
   return r.caps ? { ...r, badgeFlags: null, source: { trainers: gen === 5 ? 'a/0/9/x' : 'trdata' } } : r;
 }

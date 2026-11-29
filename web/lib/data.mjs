@@ -102,7 +102,14 @@ export function typeLabel(type) {
 
 export function moveName(id, lang = currentLang()) {
   const l = P?.moves?.[lang] ? lang : 'en';
-  return P?.moves?.[l]?.[id] || '';
+  return P?.moves?.[l]?.[id] || ROM_MOVES?.[id] || '';
+}
+
+// The running ROM's own move names (a Gen 5 hack with moves of later generations – Boundless Black 2's go up to 919,
+// the app's data to 742): the game's name for a move the app has none for.
+let ROM_MOVES = null;
+export function setRomMoves(names) {
+  ROM_MOVES = Array.isArray(names) && names.length ? names : null;
 }
 
 /** An ability's name by its number (the games number them alike from Gen 3 on); '' when unknown. */

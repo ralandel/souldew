@@ -75,6 +75,7 @@ read live – "hidden": no cap for that game). "–": the plan doesn't get there
 | Black / White | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ 14 |
 | Black 2 / White 2 | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ 13 |
 | Blaze Black 2 Redux 1.4.1 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | hidden |
+| Boundless Black 2 v1.0.4 (by hand, not a matrix plan – souldew Renaissance) | ✅ | – | ✅ | ✅ | ✅ | ✅ | ✅ 14 |
 
 Notes: the cap shown is the one with the badges read at the start (0). Radical Red: a real catch (Master Balls in its
 own bag) – Hoothoot / Poochyena → "Route 1"; the rival's Squirtle read as Water from gBattleMons. Unbound: the save
@@ -86,6 +87,12 @@ passed at once –, White's catch): the plans are timing-sensitive while three g
 seeds its random numbers from the clock, and at other minutes a person stands in the way at Littleroot's north exit –
 run side by side, the previous version's code and this one passed and failed together. Run & Bun, Too Many Types and Blaze Black 2 Redux held
 items: as before.
+
+Boundless Black 2 v1.0.4 (souldew Renaissance 3.0.1-r.2, played by hand in the fast player): a game code of its own
+(IMWE), its RAM laid out differently from Black 2's (main pointer 0x02239CC4, the party block at pointer + 0x197F0) and
+its own species order (Gen 6–9 from 710 on, mapped by name). Tepig L5 from Bianca → L6 after Hugh's battle, a wild
+Pawmi (#921) L3 caught on Route 19 – filed as "Route 19". The place names are the ROM's, Johto's included. Caps from
+its trainers: Cheren 14 … Marlon 57, champion 74 (Johto's leaders come after the game). Not checked yet: badges, PC.
 
 ### ROM hacks
 
