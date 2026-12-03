@@ -1,6 +1,6 @@
 {
   "name": "souldew-renaissance",
-  "version": "3.0.1-r.2",
+  "version": "3.0.3-r.1",
   "private": true,
   "description": "souldew Renaissance – a souldew build for big groups: Pokémon SoulLinks and Nuzlockes with a built-in emulator, live sync through its own server and a game library",
   "license": "GPL-3.0-or-later",
@@ -26,6 +26,7 @@
     "ctr": "node scripts/build-ctr.mjs",
     "native": "node scripts/build-native.mjs",
     "dist": "node scripts/check-pinned-keys.mjs && node scripts/fetch-jre.mjs arm64 && node scripts/build-ctr.mjs --check && node scripts/build-native.mjs --check && CUSTOM_DMGBUILD_PATH=scripts/dmgbuild-wrapper.mjs electron-builder --mac dmg --arm64",
+    "dist:x64": "node scripts/check-pinned-keys.mjs && node scripts/fetch-jre.mjs x64 && node scripts/build-ctr.mjs --check --platform darwin-x64 && node scripts/build-native.mjs --check --platform darwin-x64 && CUSTOM_DMGBUILD_PATH=scripts/dmgbuild-wrapper.mjs electron-builder --mac dmg --x64",
     "dist:win": "node scripts/check-pinned-keys.mjs && node scripts/fetch-jre.mjs x64 && node scripts/build-ctr.mjs --check && node scripts/build-native.mjs --check && electron-builder --win nsis --x64",
     "dist:linux": "node scripts/check-pinned-keys.mjs && node scripts/fetch-jre.mjs x64 && node scripts/build-ctr.mjs --check && node scripts/build-native.mjs --check && electron-builder --linux AppImage deb --x64",
     "dist:mac-signed": "node scripts/dist-mac-signed.mjs",
@@ -116,16 +117,16 @@
       },
       "extraResources": [
         {
-          "from": "tools/jre/darwin-arm64",
-          "to": "tools/jre/darwin-arm64"
+          "from": "tools/jre/darwin-${arch}",
+          "to": "tools/jre/darwin-${arch}"
         },
         {
-          "from": "tools/ctr/darwin-arm64",
-          "to": "tools/ctr/darwin-arm64"
+          "from": "tools/ctr/darwin-${arch}",
+          "to": "tools/ctr/darwin-${arch}"
         },
         {
-          "from": "tools/native/darwin-arm64",
-          "to": "tools/native/darwin-arm64",
+          "from": "tools/native/darwin-${arch}",
+          "to": "tools/native/darwin-${arch}",
           "filter": [
             "retrohost*",
             "linkhost*",
@@ -139,6 +140,7 @@
     },
     "dmg": {
       "title": "souldew Renaissance",
+      "artifactName": "souldew-${version}-${arch}.${ext}",
       "background": "build/background.png",
       "iconSize": 96,
       "window": {

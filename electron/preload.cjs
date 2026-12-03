@@ -26,6 +26,22 @@ contextBridge.exposeInMainWorld('sls', {
   // Interface size (Settings › General): show `v` (one of shared/uiscale.mjs UI_SCALES) – or, without it, just ask.
   // Answers { chosen, applied, fit, display, win }; the window says the same on 'ui-scale' when it changes.
   uiScale: (v) => (v === undefined ? ipcRenderer.invoke('ui-scale') : ipcRenderer.invoke('ui-scale', v)),
+  // Settings › Games › Data folder: what and where it is ({ available, dir, defaultDir, isDefault, oldCopy }), pick a new
+  // place ('default' = the standard folder; the native dialog otherwise – answers what a move would take), apply the
+  // checked one ('move' | 'adopt': restarts), and remove the copy an earlier move left behind.
+  dataFolder: {
+    info: () => ipcRenderer.invoke('data-folder'),
+    pick: (which) => ipcRenderer.invoke('data-folder-pick', which === 'default' ? 'default' : 'pick'),
+    apply: (kind) => ipcRenderer.invoke('data-folder-apply', kind === 'adopt' ? 'adopt' : 'move'),
+    removeOld: () => ipcRenderer.invoke('data-folder-remove-old'),
+  },
+  // The run overview in a window of its own (the dock's "Open in a window"): open it (or bring it forward), close it,
+  // is it open? The window says 'overview' (true / false) when it opens and closes.
+  overview: {
+    open: () => ipcRenderer.invoke('overview-open'),
+    close: () => ipcRenderer.invoke('overview-close'),
+    state: () => ipcRenderer.invoke('overview-state'),
+  },
   update: {
     state: () => ipcRenderer.invoke('update-state'),
     check: () => ipcRenderer.invoke('update-check'),
@@ -35,7 +51,7 @@ contextBridge.exposeInMainWorld('sls', {
     showDownload: () => ipcRenderer.invoke('update-show'),
   },
   on: (channel, fn) => {
-    if (!['navigate', 'emu', 'menu', 'update', 'fullscreen', 'ui-scale', 'quitting'].includes(channel)) return () => {};
+    if (!['navigate', 'emu', 'menu', 'update', 'overview', 'fullscreen', 'ui-scale', 'quitting'].includes(channel)) return () => {};
     const listener = (e, ...args) => fn(...args);
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);

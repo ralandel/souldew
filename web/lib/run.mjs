@@ -1,7 +1,7 @@
 // SoulLink domain logic on top of the shared run document. Game-agnostic: HeartGold/SoulSilver
 // (incl. Definitive HG) use a curated route list with level caps, every other game builds its
 // area list on the fly from the catch locations the players report.
-import { PROGRESSION, VANILLA_CAPS, areaForMetLocation, levelCapFor, gymCapsFamily, vanillaCapFor, romCapFor, prettyTrainer } from '/shared/routes.mjs';
+import { PROGRESSION, VANILLA_CAPS, areaForMetLocation, levelCapFor, hgssCaps, gymCapsFamily, vanillaCapFor, romCapFor, prettyTrainer, capsByTrials } from '/shared/routes.mjs';
 import { gen4data, speciesName, pokeapi, giftItemName, itemNameByKey, gameById as catalogGame } from './data.mjs';
 import { t, currentLang } from './i18n.mjs';
 import { ALL_SLOTS, slotsOf, runMode, isNuzlocke, isTogether, othersOf, runSection } from '/shared/slots.mjs';
@@ -13,6 +13,8 @@ import { moneyText } from '/shared/linkbattle.mjs';
 import { livesLeft, livesOf, deathsIn, poolOf } from '/shared/lives.mjs';
 import { hostSlotOf, canEditRules, SOULLINK_RULE_KEYS } from '/shared/hostrules.mjs';
 import { cleanSummary } from '/shared/monstats.mjs';
+import { clockMinutes, clockParts } from '/shared/clock.mjs';
+import { systemGeneration } from '/shared/romid.mjs';
 
 export { ALL_SLOTS, slotsOf, runMode, isNuzlocke, isTogether, othersOf, runSection, DEFAULT_RULES, RULE_PRESETS, NUZLOCKE_RULES, hostSlotOf, canEditRules };
 // Runs from before 1–4 players were always a pair – the default where no slots/manifest are passed.
@@ -64,13 +66,15 @@ export function locationName(gen, id) {
 export function profileOf(manifest) {
   const code = String(manifest?.game?.code || '').toUpperCase();
   if (['IPKE', 'IPGE', 'IPKD', 'IPGD', 'IPKF', 'IPGF', 'IPKS', 'IPGS', 'IPKI', 'IPGI'].includes(code)) {
-    return { id: 'hgss', curated: true, vanillaCaps: !manifest?.patch };
+    // the route list is the game's map – a hack on it keeps it; the caps only when they are known (routes.mjs hgssCaps)
+    const caps = hgssCaps(manifest);
+    return { id: 'hgss', curated: true, vanillaCaps: caps === 'vanilla', noCaps: !caps };
   }
   return { id: 'dynamic', curated: false };
 }
 
 export function genOfRun(manifest, runData) {
-  return runData?.gen || { gb: 1, gbc: 2, gba: 3, nds: 4, '3ds': 6 }[manifest?.game?.system] || 4;
+  return runData?.gen || systemGeneration(manifest?.game?.system, manifest?.game?.code) || 4;
 }
 
 /** 'classic' | 'hardcore' | 'custom' – which preset a set of rules matches (caps `true` count as 'strict'). */
@@ -111,7 +115,7 @@ export function progression(doc, manifest) {
     list = PROGRESSION.map((x) => ({
       ...x,
       name: x.kind === 'boss' ? bossNames[x.key] || x.name : (x.special === 'starter' ? t('area.starter', 'Starter') : locationName(4, x.met[0]) || x.name),
-      cap: x.kind === 'boss' && profile.vanillaCaps ? VANILLA_CAPS[x.key] ?? x.cap : x.cap,
+      cap: x.kind !== 'boss' ? x.cap : profile.noCaps ? null : profile.vanillaCaps ? VANILLA_CAPS[x.key] ?? x.cap : x.cap,
     }));
   } else {
     list = [{ kind: 'area', key: 'starter', name: t('area.starter', 'Starter'), met: [], special: 'starter' }];
@@ -286,11 +290,34 @@ export function feedList(doc, limit = 80) {
   return Object.entries(doc.scan('feed:')).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.at - a.at).slice(0, limit);
 }
 
-export function setEncounter(doc, manifest, area, slot, data, { quiet, by } = {}) {
+/**
+ * A Pokémon live tracking followed that was taken off its encounter by hand (#91): `ign:<slot>:<key>` with this reason.
+ * The tracker doesn't file it anywhere by itself again – it waits in "From your game" (the board's inbox) and is linked
+ * to an encounter entered by hand for it, or assigned to an area there. Before, the next live read filed it again where
+ * it was met: a catch moved to another route by hand came back to the old one, and the new entry stayed "in the box".
+ */
+export const UNLINKED = 'removed';
+
+/** The record that sets a Pokémon taken off its encounter by hand aside (UNLINKED). */
+const unlinkedRecord = (enc) => ({ species: enc.species, nickname: enc.nickname || null, level: enc.level || null, shiny: !!enc.shiny, reason: UNLINKED, at: Date.now() });
+
+export function setEncounter(doc, manifest, area, slot, data, { quiet, by, rd = null } = {}) {
   const prev = encounter(doc, area, slot);
   const next = data ? { ...prev, ...data, at: prev?.at || Date.now() } : null;
   // (another Pokémon entered by hand doesn't keep the form of the one before it)
   if (next && prev?.form && !('form' in data) && data.species !== prev.species) delete next.form;
+  // An edit by hand (`by`) that takes live tracking's Pokémon off this encounter – deleting it, or entering a Pokémon of
+  // another evolution line over it – lets it go for good (#91): the key goes, the Pokémon is set aside (UNLINKED). Kept,
+  // the key made the next live read put the old species back ("Golbat evolved into Zigzagoon"); deleted, the Pokémon
+  // was filed again by itself. The same line keeps the key: the game's Pokémon evolved, or will.
+  const family = (id) => (rd?.familyRoot ? rd.familyRoot(id, slot) : id);
+  const otherLine = !!next && !!prev?.key && next.key === prev.key && !!data.species && !!prev.species && data.species !== prev.species && family(data.species) !== family(prev.species);
+  if (by && prev?.key && prev.outcome === 'caught' && (!next || otherLine || next.outcome !== 'caught' || next.key !== prev.key)) {
+    if (next) next.key = null;
+    doc.set(`ign:${slot}:${prev.key}`, unlinkedRecord(prev));
+  }
+  // (a Pokémon set aside that way and given an encounter again – assigned, linked, moved – is followed again)
+  if (next?.key && doc.get(`ign:${slot}:${next.key}`, null)?.reason === UNLINKED) doc.set(`ign:${slot}:${next.key}`, null);
   doc.set(`enc:${area}:${slot}`, next);
   // Edits by hand leave a trace in the log – otherwise a removed or swapped catch can't be told apart from a
   // tracking error later (both look like "the area holds something else now").
@@ -433,7 +460,7 @@ const withFallback = (v, def) => ({ ...v, key: 'cheat.legacy', def: String(def),
 
 /**
  * `slot` used a cheat (`cheat`: an id of shared/live/cheats.mjs CHEATS): `added` of its item went into the bag (`gen`:
- * the game's generation – the item's number in it), or – the money – `added` ₽ more, `after` now. Everyone in the run
+ * the game's generation – the item's number in it), or – the money, the Battle Points – `added` more, `after` now. Everyone in the run
  * sees it in the log, naming what was added – that is the deal for allowing cheats at all. Refused (false) while the
  * run's rules don't allow this cheat (shared/rules.mjs cheats, cheatSet), and for a cheat it doesn't know. Rare Candies
  * and Max Repels keep the lines older apps know.
@@ -444,6 +471,7 @@ export function logCheat(doc, manifest, slot, { added, cheat = 'rareCandy', gen 
   const money = (v) => withFallback({ money: v }, moneyText(v, 'en'));
   const what = cheat === 'rareCandy' ? msg('cheat.rareCandies', '{n} Rare Candy|{n} Rare Candies', { n: added, count: added })
     : cheat === 'maxRepel' ? msg('cheat.maxRepels', '{n} Max Repel|{n} Max Repels', { n: added, count: added })
+      : c.bp ? (after !== null ? msg('cheat.bpNow', '+{n} Battle Points (now {total})', { n: added, total: after }) : msg('cheat.bp', '+{n} Battle Points', { n: added }))
       : c.money ? (after !== null ? msg('cheat.moneyNow', '+{money} money (now {total})', { money: money(added), total: money(after) }) : msg('cheat.money', '+{money} money', { money: money(added) }))
         : withFallback({ item: c.items[gen] || 0, gen, n: added, itemKey: c.key }, added > 1 ? `${added} × ${c.en}` : c.en);
   feedMsg(doc, manifest, { type: 'cheat', slot, cheat, count: added, msg: slotsOf(manifest).length === 1
@@ -473,6 +501,7 @@ export function cheatGroupMsg(g) {
     balls: msg('cheat.gBalls', 'Poké Balls and Ultra Balls'),
     healing: msg('cheat.gHealing', 'Full Restores and Revives'),
     money: msg('cheat.gMoney', 'Money'),
+    bp: msg('cheat.gBpRule', 'Battle Points (3DS)'),
   }[g] || msg('cheat.gOther', '{g}', { g });
 }
 
@@ -608,6 +637,34 @@ export function logTypeHelpRule(doc, manifest, by, on) {
 }
 
 /**
+ * The game clock setting (shared/clock.mjs: minutes on top of the computer's time) as a message every player renders in
+ * their own language: "2 days 3 h ahead", "5 h behind" – null at 0 (the computer's time).
+ */
+export function clockMsg(v) {
+  const m = clockMinutes(v);
+  if (!m) return null;
+  const { days, hours, minutes } = clockParts(m);
+  const d = Math.abs(days);
+  const h = Math.abs(hours);
+  const parts = [d && msg('clock.days', '{n} day|{n} days', { n: d, count: d }), h && msg('clock.hours', '{n} h', { n: h }),
+    !d && !h && msg('clock.minutes', '{n} min', { n: Math.abs(minutes) })].filter(Boolean);
+  const amount = parts.length > 1 ? msg('clock.both', '{a} {b}', { a: parts[0], b: parts[1] }) : parts[0];
+  return m > 0 ? msg('clock.ahead', '{amount} ahead', { amount }) : msg('clock.behind', '{amount} behind', { amount });
+}
+
+/** The game clock setting changed (`v`: the minutes now) – logged for everyone, like the cheats rule. */
+export function logClockRule(doc, manifest, by, v) {
+  const solo = slotsOf(manifest).length === 1;
+  const offset = clockMsg(v);
+  feedMsg(doc, manifest, { type: 'rule', slot: by, msg: !offset
+    ? solo ? msg('feed.clockOffSolo', 'Game clock back to the computer’s time') : msg('feed.clockOff', 'set the game clock back to the computer’s time for everyone')
+    : solo ? msg('feed.clockSolo', 'Game clock: {offset}', { offset }) : msg('feed.clock', 'set the game clock to {offset} for everyone', { offset }) });
+}
+
+/** A message of this module in the player's language (clockMsg in the play menu). */
+export const msgText = (doc, manifest, m) => (m ? renderMsg(doc, manifest, m) : '');
+
+/**
  * The stored rules `next` after a change on the board: when the lives (how many, or whose) change, `livesAt` – the
  * doc's clock – marks when (settleLives: deaths from before still count, but don't end the run by themselves).
  */
@@ -635,6 +692,7 @@ const switchLabels = (n) => ({
   failKillsPair: n > 2 ? msg('rules.failGroup', 'A missed encounter costs the whole group') : msg('rules.fail', 'A missed encounter costs the whole pair'),
   shinyClause: msg('rules.shiny', 'Shiny clause: shinies may always be caught and stay unlinked'),
   levelCaps: msg('rules.caps', 'Check level caps'),
+  hardCap: msg('rules.hardCap', 'Hard cap: no EXP at the cap'),
   autoAssign: msg('rules.autoAssign', 'Enter new catches automatically'),
   autoDeath: n > 2 ? msg('rules.autoDeathGroup', 'A linked Pokémon that faints (live) kills its whole group automatically')
     : msg('rules.autoDeath', 'A linked Pokémon that faints (live) kills the pair automatically'),
@@ -670,6 +728,7 @@ export function logRulesChange(doc, manifest, by, before, after) {
   if (after.cheats && (before.cheats ? groups.join() !== cheatGroups(before).join() : some)) logCheatSet(doc, manifest, by, groups);
   if ((after.typeHelp !== false) !== (before.typeHelp !== false)) logTypeHelpRule(doc, manifest, by, after.typeHelp !== false);
   if ((after.lives || 0) !== (before.lives || 0) || (after.lives > 0 && after.livesPool !== before.livesPool)) logLivesRule(doc, manifest, by, after);
+  if (clockMinutes(after.clock) !== clockMinutes(before.clock)) logClockRule(doc, manifest, by, after.clock);
   if (isNuzlocke(manifest)) return;
   const n = slotsOf(manifest).length;
   const switches = switchLabels(n);
@@ -763,17 +822,45 @@ export function lastWildAt(doc, manifest, gen, area, slot) {
  * this computer's player only) and the team members the live data has no area for, none already filed for this player.
  * → [{ key, species, nickname, level, shiny, gender, form? }], the inbox's first.
  */
-export function linkCandidates(doc, slot, species, inbox = []) {
+export function linkCandidates(doc, slot, species, inbox = [], { rd = null, manifest = null, area = null } = {}) {
   if (!doc || !species) return [];
+  // (the evolution line: a Pidgey entered by hand is the Pidgeotto it has become)
+  const family = (id) => (rd?.familyRoot ? rd.familyRoot(id, slot) : id);
+  const line = (id) => id === species || family(id) === family(species);
   const used = new Set(Object.entries(doc.scan('enc:')).filter(([k, e]) => k.endsWith(`:${slot}`) && e?.key).map(([, e]) => e.key));
   const out = [];
-  const add = (m) => {
-    if (!m?.key || used.has(m.key) || m.species !== species || m.isEgg || m.egg || out.some((x) => x.key === m.key)) return;
-    out.push({ key: m.key, species: m.species, nickname: m.nickname ?? m.nick ?? '', level: m.level ?? m.metLevel ?? null, shiny: !!m.shiny, gender: m.gender ?? null, ...(m.form ? { form: m.form } : {}) });
+  const add = (m, from = null) => {
+    if (!m?.key || (used.has(m.key) && !from) || !line(m.species) || m.isEgg || m.egg || out.some((x) => x.key === m.key)) return;
+    out.push({ key: m.key, species: m.species, nickname: m.nickname ?? m.nick ?? '', level: m.level ?? m.metLevel ?? null, shiny: !!m.shiny, gender: m.gender ?? null, ...(m.form ? { form: m.form } : {}), ...(from ? { from } : {}) });
   };
   for (const it of inbox || []) add(it?.mon);
-  for (const m of live(doc, slot)?.party || []) if (!m.area) add(m);
+  const team = live(doc, slot)?.party || [];
+  for (const m of team) if (!m.area) add(m);
+  // #91: a team member live tracking filed under another area (alive) – picking it moves it here (moveEncounter)
+  if (area) {
+    for (const m of team) {
+      if (!m.area || m.area === area || (manifest && pairState(doc, m.area, manifest).state === 'dead')) continue;
+      const e = encounter(doc, m.area, slot);
+      if (e?.key === m.key && e.outcome === 'caught') add(m, m.area);
+    }
+  }
   return out;
+}
+
+/**
+ * Move `slot`'s tracked Pokémon from the encounter of area `from` to area `to` by hand (#91 – "which Pokémon was caught
+ * on which route"): `to` gets the encounter with its key (and what was entered there by hand), `from` is left empty for
+ * this player. One log line says so; the Pokémon is followed under its new area from the next live read on.
+ */
+export function moveEncounter(doc, manifest, from, to, slot, data, { by } = {}) {
+  const old = encounter(doc, from, slot);
+  if (!old?.key || from === to) return false;
+  const { at: _at, ...kept } = old; // eslint-disable-line no-unused-vars
+  setEncounter(doc, manifest, to, slot, { ...kept, ...data, key: old.key, outcome: 'caught' }, { quiet: true });
+  setEncounter(doc, manifest, from, slot, null, { quiet: true });
+  const who = by ? players(doc, manifest)[by]?.name || '' : '';
+  feedMsg(doc, manifest, { type: 'edit', slot, editor: by, area: to, msg: msg('feed.encMoved', '{name} moved from {from} to {to} by hand ({who})', { name: { species: old.species }, from: { area: from }, to: { area: to }, who }) });
+  return true;
 }
 
 /**
@@ -952,6 +1039,18 @@ export function counts(doc, manifest) {
   return c;
 }
 
+/**
+ * Does this run's randomizer change the bosses' levels (souldew's randomizer: "Adjust trainer levels" – Sun/Moon, Ultra
+ * Sun/Ultra Moon also the totems' – with a change other than 0)? The curated caps are the unmodified game's – the cap
+ * then says so.
+ */
+export function levelsChanged(manifest) {
+  const r = manifest?.randomizer;
+  const v = r?.values || {};
+  const on = (flag, pct) => !!v[flag] && Number(v[pct] || 0) !== 0;
+  return !!r?.enabled && (on('trainersLevelModified', 'trainersLevelModifier') || on('totemLevelsModified', 'totemLevelModifier'));
+}
+
 export function levelCap(doc, manifest, slot) {
   const profile = profileOf(manifest);
   if (!profile.curated) {
@@ -959,15 +1058,19 @@ export function levelCap(doc, manifest, slot) {
     const bossName = (b) => (b.badge !== undefined ? (b.leader ? t('cap.gymLeader', '{name} (gym {n})', { name: prettyTrainer(b.leader), n: b.badge + 1 }) : t('cap.gym', 'Gym {n}', { n: b.badge + 1 }))
       : { champion: t('cap.champion', 'Champion'), 'elite four': t('cap.eliteFour', 'Elite Four') }[b.key] || b.name);
     // Gen 1/2 and 5: the curated gym aces by live badge count – not for a ROM hack, whose trainers have other levels
+    // (3DS: X/Y and Omega Ruby/Alpha Sapphire by badges, Sun/Moon and Ultra Sun/Ultra Moon by the trials passed – the
+    // trial Z-Crystals in the bag)
     if (!manifest?.game?.hackId && !manifest?.game?.hackName && !manifest?.patch) {
-      const v = vanillaCapFor(gymCapsFamily(manifest?.game?.id || manifest?.base?.gameId), l?.badges);
-      if (v) return { cap: v.cap, boss: { ...v.boss, name: bossName(v.boss) }, vanilla: true };
+      const family = gymCapsFamily(manifest?.game?.id || manifest?.base?.gameId);
+      const v = vanillaCapFor(family, capsByTrials(family) ? l?.trials : l?.badges);
+      if (v) return { cap: v.cap, boss: { ...v.boss, name: bossName(v.boss) }, vanilla: true, ...(levelsChanged(manifest) ? { levelsChanged: true } : {}) };
     }
     // any other game: the caps read from its own trainers (shared/live/romcaps.mjs – the play view files them), with
     // badges read from the game itself; nothing (no cap shown) when either is unknown
     const r = romCapFor(doc.get(`romcaps:${slot}`, null), l?.badgesRead ? l.badges : undefined);
     return r ? { cap: r.cap, boss: { ...r.boss, name: bossName(r.boss) }, rom: true } : { cap: null, boss: null };
   }
+  if (profile.noCaps) return { cap: null, boss: null };
   const badges = live(doc, slot)?.badges ?? 0;
   const r = levelCapFor(badges, doc.scan('boss:'), profile.vanillaCaps);
   return { cap: r.cap, boss: r.boss ? { ...r.boss, name: BOSS_NAMES()[r.boss.key] || r.boss.name } : null };
@@ -1009,10 +1112,12 @@ export function checks(doc, manifest, rd) {
   const an = (k) => areaName(doc, manifest, k);
   const stateOf = (area) => pairState(doc, area, slots).state;
 
-  // one line per dead area, naming everyone who still carries it – four lines for one group would be noise
+  // one line per dead area, naming everyone who still carries it – four lines for one group would be noise. Only
+  // players whose game is read right now (liveFresh): a team last seen hours ago – a partner who stopped, tracking that
+  // doesn't arrive – says nothing about the team they play with (ticket #58: "dead pair still in team" for an old team)
   const deadHolders = new Map();
   const failedHolders = new Map();
-  for (const slot of slots) {
+  for (const slot of slots.filter((s) => liveFresh(doc, s))) {
     for (const area of parties[slot]) {
       const s = stateOf(area);
       if (s === 'dead') deadHolders.set(area, [...(deadHolders.get(area) || []), slot]);
@@ -1416,6 +1521,110 @@ export function applyTogether(doc, manifest, slot, snap) {
   return NOTHING();
 }
 
+/**
+ * A "Caught" entered by hand has no key – live tracking never followed its Pokémon: on the board it stood "unassigned",
+ * next to an empty slot, and the play view's pairs said "in the box" while it was in the team (ticket #51 – entries made
+ * in 3.0.0, which never linked them, or while the game wasn't read; #92 – a catch tracking missed). → { link(mon,
+ * writes): the encounter of an untracked Pokémon of this game, now with its key (written to `writes`, added to `known`),
+ * or undefined; hint(mon): the hand-entered encounter the Pokémon may be, when that is likely but not sure – it then
+ * waits in "From your game" with that area chosen instead of being filed a second time }.
+ *
+ * A hand entry and a Pokémon of the game go together when nothing they say contradicts it – the same evolution line, a
+ * level entered that isn't below the level it was met at nor above the one it has, a nickname entered that is its own
+ * (or none), not entered as shiny when it isn't – and:
+ *  - it was met at that encounter's place (the starter: the only Pokémon of its line in the game), and no other
+ *    untracked Pokémon fits that encounter as well; or
+ *  - they are the only two of that line: the only hand entry of the line (alive) and the only untracked Pokémon of the
+ *    line in the game (no egg, no trade or event). Then the place the game recorded decides: none at all (Gen 1, Gold/
+ *    Silver), or an area that can't be its own encounter (this player has one there already, or the dupes clause gives
+ *    that slot to this very entry): linked – the place the game recorded is often named another way than the area the
+ *    catch was entered under (#92, the 3DS games). A free area it could be filed under: linked when the nickname entered
+ *    is its own, else hint – it may be that area's own catch while the one entered waits in a PC souldew doesn't read;
+ *  - several of the line on either side: only the one whose nickname was entered with it.
+ * Linked or not, the Pokémon is never filed under its met area next to the hand entry it may be (#92: the same
+ * Pokémon twice, once "in the box").
+ */
+function looseLinker(doc, manifest, gen, slot, prog, all, known, { rd, ignored, extras, fromIntro, imp }) {
+  const none = { link: () => undefined, hint: () => null };
+  const loose = [];
+  for (const a of prog) {
+    if (a.kind && a.kind !== 'area') continue;
+    const e = encounter(doc, a.key, slot);
+    // (a dead one's Pokémon is gone from the game – released, or boxed for good)
+    if (e?.outcome === 'caught' && !e.key && e.species && pairState(doc, a.key, manifest).state !== 'dead') loose.push({ area: a.key, enc: e });
+  }
+  if (!loose.length || imp) return none;
+  const family = (id) => (rd?.familyRoot ? rd.familyRoot(id, slot) : id);
+  const sameLine = (a, b) => a === b || family(a) === family(b);
+  // (a Pokémon taken off its encounter by hand – UNLINKED – may be the one entered by hand for it elsewhere)
+  const setAside = (k) => !!ignored[k] && ignored[k].reason !== UNLINKED;
+  const untracked = all.filter((m) => m?.key && m.species && !m.isEgg && !known.has(m.key) && !setAside(m.key) && !extras[m.key] && !fromIntro.has(m.key));
+  const norm = (x) => String(x || '').normalize('NFC').trim().toUpperCase();
+  // the nickname entered, when it is one (not empty, not the species' own name in any language)
+  const nickOf = (l) => (norm(l.enc.nickname) && !isDefaultName(l.enc.species, l.enc.nickname) ? norm(l.enc.nickname) : '');
+  const sameNick = (l, m) => !!nickOf(l) && nickOf(l) === norm(m.nickname);
+  const contradicts = (l, m) => {
+    const lv = Number(l.enc.level) || 0;
+    if (lv && ((m.metLevel && lv < m.metLevel) || (m.level && lv > m.level))) return true;
+    // (a nickname given in souldew only – the game's Pokémon still has its species name – is no contradiction)
+    if (nickOf(l) && m.nickname && !sameNick(l, m) && !isDefaultName(m.species, m.nickname)) return true;
+    return !!l.enc.shiny && !m.shiny;
+  };
+  const special = (m) => hatchedMon(gen, m) || ((gen === 4 || gen === 5) && m.metLocation >= 2000) || (gen >= 6 && m.metLocation >= 30000); // (Gen 4/5 2000+, Gen 6/7 30001+: trades, events)
+  const fits = (l, m) => {
+    if (!sameLine(m.species, l.enc.species) || contradicts(l, m)) return false;
+    if (l.area === 'starter') return untracked.filter((x) => family(x.species) === family(l.enc.species)).length === 1;
+    return m.metLocation != null && areaForCatch(doc, manifest, gen, m.metLocation, { create: false }) === l.area;
+  };
+  // the hand entries a Pokémon may be, the Pokémon a hand entry may be (not the starter: fits decides that one)
+  const entriesFor = (m) => (special(m) ? [] : loose.filter((l) => l.area !== 'starter' && sameLine(m.species, l.enc.species) && !contradicts(l, m)));
+  const monsFor = (l) => untracked.filter((m) => !special(m) && sameLine(m.species, l.enc.species) && !contradicts(l, m));
+  /** The hand entry `m` goes with → { l, sure } – or null. */
+  const pairOf = (m, writes) => {
+    const ls = entriesFor(m);
+    if (!ls.length) return null;
+    let l = null;
+    if (ls.length === 1 && monsFor(ls[0]).length === 1) l = ls[0];
+    else {
+      // several: the one whose nickname was entered with it – and no other Pokémon with that nickname
+      const named = ls.filter((x) => sameNick(x, m));
+      if (named.length === 1 && monsFor(named[0]).filter((x) => sameNick(named[0], x)).length === 1) return { l: named[0], sure: true };
+      return null;
+    }
+    if (sameNick(l, m) || m.metLocation == null) return { l, sure: true };
+    const met = areaForCatch(doc, manifest, gen, m.metLocation, { create: false });
+    if (met === l.area) return { l, sure: true };
+    if (met && (encounter(doc, met, slot) || writes[`enc:${met}:${slot}`])) return { l, sure: true };
+    const d = dupeInPass(doc, manifest, rd, m.species, slot, met || null, writes);
+    if (d && !d.missed && d.area === l.area && d.slot === slot) return { l, sure: true };
+    // (a free area – it may be that area's own catch, also where the whole PC was read: the player decides)
+    return { l, sure: false };
+  };
+  return {
+    link(m, writes) {
+      if (!untracked.includes(m)) return undefined;
+      let i = loose.findIndex((l) => fits(l, m) && untracked.filter((x) => fits(l, x)).length === 1);
+      if (i < 0) {
+        const p = pairOf(m, writes);
+        if (p?.sure) i = loose.indexOf(p.l);
+      }
+      if (i < 0) return undefined;
+      const [l] = loose.splice(i, 1);
+      const enc = { ...l.enc, key: m.key, ...(m.metLocation != null && l.enc.metLocation == null ? { metLocation: m.metLocation } : {}) };
+      writes[`enc:${l.area}:${slot}`] = enc;
+      if (ignored[m.key]) writes[`ign:${slot}:${m.key}`] = null; // (taken off by hand before – followed again)
+      const k = { area: l.area, enc };
+      known.set(m.key, k);
+      return k;
+    },
+    hint(m, writes) {
+      if (!untracked.includes(m)) return null;
+      const p = pairOf(m, writes);
+      return p && !p.sure ? p.l.area : null;
+    },
+  };
+}
+
 export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd = null, battle = null, held = null } = {}) {
   if (isTogether(manifest)) return applyTogether(doc, manifest, slot, snap);
   // The party is never empty once the game has started – an empty live party is the title screen, a reset or a
@@ -1478,7 +1687,8 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
   // auto-death: `m` (filed under `area`) fell – with the opponent of the battle as its cause
   const deathOf = (area, m) => {
     const name = m.nickname || { species: m.species };
-    const foe = fight?.enemy?.species ? fight.enemy : null;
+    // (an opponent in disguise – Illusion, Gen 5: readLiveBattle's `real` – is recorded as what it really is)
+    const foe = fight?.enemy?.species ? (fight.enemy.real?.species ? { ...fight.enemy, ...fight.enemy.real } : fight.enemy) : null;
     const kind = fight?.kind === 'trainer' ? msg('cause.trainer', 'trainer battle') : msg('cause.wild', 'wild battle');
     // where it fell: the place sign read with this snapshot (play view → snap.here) – or, when it is seen only once the
     // battle is over (its party tells), where that battle was: the player may have walked on (#79)
@@ -1521,6 +1731,7 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
   let caughtNew = false; // a new Pokémon that is no starter, egg or gift – it took a Poké Ball (the bag can't always be read)
   const autoDeath = auto && r.autoDeath && snap.source === 'live';
   const fellOnCatch = []; // new catches already at 0 HP: they die once their encounter is written
+  const loose = looseLinker(doc, manifest, gen, slot, prog, all, known, { rd, ignored, extras, fromIntro, imp });
 
   for (const m of all) {
     if (m.isEgg || !m.species) continue;
@@ -1528,7 +1739,8 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
     // party copy (first) is the one that counts – the second would land in the inbox a second time.
     if (seen.has(m.key)) continue;
     seen.add(m.key);
-    const k = known.get(m.key);
+    // (a "Caught" entered by hand – no key – for the place this Pokémon was met at: it is that encounter's Pokémon)
+    const k = known.get(m.key) || loose.link(m, writes);
     if (k && imp) {
       // (a tracked Pokémon in the imported save: brought up to date quietly – no evolution in the log, no death; the
       // trophies don't take a level or a species it may have reached elsewhere – shared/trophies.mjs)
@@ -1541,6 +1753,7 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
     }
     if (k) {
       const patch = {};
+      if (ignored[m.key]?.reason === UNLINKED) writes[`ign:${slot}:${m.key}`] = null; // (followed again – see setEncounter)
       if (k.enc.species !== m.species) {
         patch.species = m.species;
         feedMsg(doc, manifest, { type: 'evolve', slot, area: k.area, msg: msg('feed.evolved', '{from} evolved into {to}', { from: { species: k.enc.species }, to: { species: m.species } }) });
@@ -1562,7 +1775,8 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
       }
       continue;
     }
-    if (ignored[m.key] || extras[m.key]) continue;
+    // (one taken off its encounter by hand – UNLINKED, #91 – isn't filed again by itself: it waits in "From your game")
+    if (extras[m.key] || (ignored[m.key] && ignored[m.key].reason !== UNLINKED)) continue;
     if (fromIntro.has(m.key) || imp) {
       writes[`ign:${slot}:${m.key}`] = { species: m.species, nickname: m.nickname || null, level: m.level || null, shiny: !!m.shiny, reason: imp ? 'imported' : 'intro', at: Date.now() };
       continue;
@@ -1571,6 +1785,13 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
     // a live read in between saw met location 0 ("Mystery Zone") and filed the catch there, pairing it with
     // the partner's next such read. Every Gen 4 Pokémon has a met location, so wait for the next pass.
     if (gen === 4 && snap.source !== 'save' && !m.metLocation) continue;
+    // #92: maybe the Pokémon entered by hand under another area – never filed a second time next to it; it waits in "From
+    // your game" with that area chosen ("Assign" links it). One taken off its encounter by hand waits there too.
+    const handArea = loose.hint(m, writes);
+    if (handArea || ignored[m.key]) {
+      inbox.push({ mon: m, guess: handArea, occupied: false, reason: handArea ? 'handEntry' : 'removed', where: m.metLocation != null ? locationName(gen, m.metLocation) : '' });
+      continue;
+    }
     // Count encounters written earlier in this same pass, too.
     const has = (area) => encounter(doc, area, slot) || writes[`enc:${area}:${slot}`];
     let guess = null;
@@ -1693,6 +1914,8 @@ export function applySnapshot(doc, manifest, gen, slot, snap, { auto = true, rd 
     // (the game said how many badges – a reader without them leaves the count at the last known or 0)
     ...(snap.badges !== undefined || prevLive?.badgesRead ? { badgesRead: true } : {}),
     ...(Math.max(best, badges) > badges ? { badgesBest: best } : {}),
+    // Sun/Moon, Ultra Sun/Ultra Moon: the trials passed (their Z-Crystals in the bag) – the level cap goes by them
+    ...(Number.isInteger(snap.trials) ? { trials: snap.trials } : Number.isInteger(prevLive?.trials) ? { trials: prevLive.trials } : {}),
     playTime: snap.playTime || prevLive?.playTime || null,
     party: liveParty,
     boxCount: snap.boxes ? snap.boxes.length : prevLive?.boxCount ?? null,

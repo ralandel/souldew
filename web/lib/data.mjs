@@ -7,6 +7,7 @@ import { speciesCeiling } from '/shared/live/romspecies.mjs';
 import { setTypeChart } from '/shared/typechart.mjs';
 import { formTypes, formSpriteId, formKind } from '/shared/forms.mjs';
 import { gbItemKey } from '/shared/giftitems.mjs';
+import { systemGeneration } from '/shared/romid.mjs';
 
 let P = null;
 let CATALOG = { games: [], hacks: [] };
@@ -102,14 +103,7 @@ export function typeLabel(type) {
 
 export function moveName(id, lang = currentLang()) {
   const l = P?.moves?.[lang] ? lang : 'en';
-  return P?.moves?.[l]?.[id] || ROM_MOVES?.[id] || '';
-}
-
-// The running ROM's own move names (a Gen 5 hack with moves of later generations – Boundless Black 2's go up to 919,
-// the app's data to 742): the game's name for a move the app has none for.
-let ROM_MOVES = null;
-export function setRomMoves(names) {
-  ROM_MOVES = Array.isArray(names) && names.length ? names : null;
+  return P?.moves?.[l]?.[id] || '';
 }
 
 /** An ability's name by its number (the games number them alike from Gen 3 on); '' when unknown. */
@@ -174,6 +168,13 @@ export function spriteUrl(id, { gen = 4, shiny = false, form = 0 } = {}) {
 
 export function gameById(id) {
   return CATALOG.games?.find((g) => g.id === id) || null;
+}
+/** The release behind a CRC32 ("Pokemon - White Version (USA, Europe) (NDSi Enhanced)"), else null. */
+export function releaseOfCrc(crc) {
+  const c = String(crc || '').toUpperCase();
+  if (!/^[0-9A-F]{8}$/.test(c)) return null;
+  for (const g of CATALOG.games || []) for (const d of g.dumps || []) if (String(d.crc32 || '').toUpperCase() === c) return d.noIntroName || g.noIntroName || gameTitle(g);
+  return null;
 }
 export function hackById(id) {
   return CATALOG.hacks?.find((h) => h.id === id) || null;
@@ -413,7 +414,13 @@ export class RunData {
   }
 }
 
+/**
+ * The generation of a run's game the catalog doesn't name (another language – French White, Japanese Black 2 – or a ROM
+ * hack): by its system and, for a DS game, its game code – a Gen 5 game read as Gen 4 got Gen 4 place names (Route 1
+ * as "Pokémon League") and its catches went unfiled (#87).
+ */
 export function genFromSystem(game) {
   if (!game) return null;
-  return { gb: 1, gbc: 2, gba: 3, nds: 4 }[game.system] || (game.system === '3ds' ? game.generation || 6 : null);
+  if (game.system === '3ds') return game.generation || 6;
+  return systemGeneration(game.system, game.code);
 }

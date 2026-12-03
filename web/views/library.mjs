@@ -645,14 +645,16 @@ function ExportFiles({ links, save = null, saveId = null, system = null, label =
   </div>`;
 }
 
-function saveLink(id, save) {
+/** "Save game file": the game's battery save – a 3DS game's save folder as a zip (#66: PKHeX opens its `main`). */
+function saveLink(id, save, system = null) {
   const info = save?.info;
   if (!info) return null;
   const when = info.modified ? new Date(info.modified) : null;
-  return {
-    href: soloSaveUrl(id), icon: 'save', label: t('lib.exportSave', 'Save game file'),
-    title: when && !isNaN(when) ? t('lib.exportSaveFrom', 'Last saved {date}', { date: when.toLocaleString() }) : '',
-  };
+  const lines = [
+    when && !isNaN(when) ? t('lib.exportSaveFrom', 'Last saved {date}', { date: when.toLocaleString() }) : '',
+    system === '3ds' ? t('board.fileSave3ds', 'A zip with the game’s save folder – PKHeX opens the file “main” in it, Checkpoint takes the folder.') : '',
+  ];
+  return { href: soloSaveUrl(id), icon: 'save', label: t('lib.exportSave', 'Save game file'), title: lines.filter(Boolean).join('\n') };
 }
 
 function GameDetail({ id, onClose, openHack }) {
@@ -695,7 +697,7 @@ function GameDetail({ id, onClose, openHack }) {
             <${NewRunButtons} gameId=${g.id} close=${onClose} togetherRom=${rom} />
             <${ExportFiles} save=${save} saveId=${rom.id} system=${g.system} label=${gameTitle(g)} links=${[
               { href: libDownload({ id: rom.id }), label: t('lib.exportRom', 'Save ROM'), title: rom.name },
-              saveLink(rom.id, save),
+              saveLink(rom.id, save, g.system),
             ]} />`
           : html`<div class="note">${t('lib.addOwn', 'Add your own dump of this game to play it.')}</div>
             <div><button class="btn" onClick=${() => addGamesFlow({ reloadLibrary, toast })}><${Icon} name="plus" size=${16} />${t('lib.addFiles', 'Add files')}</button></div>`}
@@ -748,10 +750,11 @@ function CtrUpdateFacts({ rom, waiting = null, randomizable = false }) {
 /**
  * "What souldew can read for this game": the features its ROM data makes possible (shared/live/features.mjs – the same
  * judgement the play view starts from), worked out from the file itself (/api/rom/locations, cached after the first
- * time). `src` = the /api/… URL the emulator would load, `gameId` = the catalog game (its curated cap list).
+ * time). `src` = the /api/… URL the emulator would load, `gameId` = the catalog game (its curated cap list), `hackId`
+ * the catalog hack the file is (Definitive HG's curated caps).
  */
 let ADDRESSES = null;
-export function ReadsLine({ src, gameId = null }) {
+export function ReadsLine({ src, gameId = null, hackId = null }) {
   // 'checking' → 'ok' (features), 'unknown' (the ROM's data couldn't be worked out: a damaged file, a scan that took too
   // long – nothing is said about it rather than "nothing"), 'error' (the request failed: a wrong base ROM for a patch …)
   const [st, setSt] = useState({ state: 'checking', f: null });
@@ -764,7 +767,9 @@ export function ReadsLine({ src, gameId = null }) {
     Promise.all([rd, ADDRESSES]).then(([d, addr]) => {
       if (!on) return;
       if (!d?.header || !addr) return setSt({ state: 'unknown', f: null });
-      const curatedCaps = /^IP[KG]/.test(String(d.header.code || '')) || (!!d.vanilla && !!gymCapsFamily(gameId || ''));
+      // (HeartGold/SoulSilver: the unmodified game and Definitive HG – another hack on it has trainers of its own)
+      const hg = /^IP[KG]/.test(String(d.header.code || '')) && (!!d.vanilla || hackId === 'definitive-heartgold');
+      const curatedCaps = hg || ((!!d.vanilla || d.header.system === '3ds') && !!gymCapsFamily(gameId || ''));
       setSt({ state: 'ok', f: romFeatures(d, addr, { curatedCaps }) });
     }, () => on && setSt({ state: 'error', f: null }));
     return () => {
@@ -799,6 +804,7 @@ const liveNote = (k) => ({
   cfru: t('lib.liveNote.cfru', 'Team, place, battles and catches are read live, held items by the names the game gives them, types and matchups from the ROM. No level cap is shown – the hack’s leaders can’t be told apart with confidence – and the cheats are off.'),
   rnb: t('lib.liveNote.rnb', 'Team, place, battles and catches are read live. The cheats are off and held items aren’t named – the hack numbers its items its own way.'),
   types: t('lib.liveNote.types', 'Team, place, battles and catches are read live, the hack’s own types and their matchups from the ROM. The cheats are off.'),
+  bb2: t('lib.liveNote.bb2', 'Checked with the real game (v1.0.8) up to Route 19: team, place, battles and catches are read live, its Pokémon past Gen 5 by their names from the ROM, held items by the game’s own names, and the hack’s own level caps are shown. Regional forms (Galarian Zigzagoon, Paldean Wooper …) take their types from the ROM but show the species’ name and picture. Not read: PC boxes 25–40. Not checked yet: catches sent to the PC, places in Johto and Mega Evolution. Off for this hack: the cheats, souldew’s randomizer, link trades and battles, and raids.'),
   quetzal: t('lib.liveNote.quetzal', 'Team, place, battles and catches are read live, held items by the names the game gives them, its own Pokémon by their names from the ROM. The PC boxes aren’t read and no level cap is shown (the hack has its own). Off for this hack: the cheats, souldew’s randomizer (use the hack’s own), link trades and battles, Shared World and raids.'),
 }[k] || '');
 
@@ -834,7 +840,7 @@ function HackDetail({ id, onClose, openGame }) {
           <dt>${t('lib.difficulty', 'Difficulty')}</dt><dd>${difficultyLabel(h.difficulty)}${h.nuzlockeFriendly ? ` · ${t('lib.nuzlocke', 'Nuzlocke-friendly')}` : ''}</dd>
           <dt>${t('lib.randomizer', 'Randomizer')}</dt><dd>${{ yes: t('lib.yes', 'Supported'), no: t('lib.no', 'Not supported'), unknown: t('lib.unknown', 'Unknown') }[h.uprCompatible] || '–'}</dd>
           ${h.live && html`<dt>${t('lib.live', 'Live tracking')}</dt><dd>${liveLabel(h.live)}${h.liveNote && html`<div class="small muted">${liveNote(h.liveNote)}</div>`}</dd>`}
-          ${(ready || canPatch) && html`<${ReadsLine} src=${ready ? `/api/library/rom?id=${encodeURIComponent(ready.id)}` : `/api/library/patched?romId=${encodeURIComponent(baseRom.id)}&patchId=${encodeURIComponent(patch.id)}`} />`}
+          ${(ready || canPatch) && html`<${ReadsLine} src=${ready ? `/api/library/rom?id=${encodeURIComponent(ready.id)}` : `/api/library/patched?romId=${encodeURIComponent(baseRom.id)}&patchId=${encodeURIComponent(patch.id)}`} hackId=${h.id} />`}
           ${ready ? html`<dt>${t('lib.patchedRom', 'Your ROM')}</dt><dd><span class="mono small">${ready.name}</span>${ready.hackMarked
             ? html`<div class="small muted">${t('lib.hackMarked', 'You marked this ROM as this hack.')}
                 <button class="btn small ghost" onClick=${() => markRomHack(ready, {}, { toast, reloadLibrary })}>${t('lib.hackUndo', 'Undo')}</button></div>`
@@ -980,7 +986,7 @@ function RomDetail({ id, onClose, openHack }) {
         ${r.customHack && html`<${NewRunButtons} gameId=${r.gameId} romId=${r.id} close=${onClose} togetherRom=${r} />`}
         <${ExportFiles} save=${save} saveId=${r.id} system=${r.system} label=${title} links=${[
           { href: libDownload({ id: r.id }), label: t('lib.exportRom', 'Save ROM'), title: r.name },
-          saveLink(r.id, save),
+          saveLink(r.id, save, r.system),
         ]} />
       </div>
     </div>

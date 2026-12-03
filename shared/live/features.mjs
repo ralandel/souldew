@@ -24,6 +24,9 @@ export function romFeatures(rom, addresses, { curatedCaps = false } = {}) {
   const expanded = rom.species?.engine === 'expanded';
   // the team: a memory table entry, and for an expanded GBA engine its species table (else "not supported")
   if (!entry || (expanded && !rom.species?.map)) return out;
+  // a scan of a modified ROM that failed (too slow on a weak PC, ticket #52): nothing is known of what it changed – it
+  // isn't read as the game it was built from
+  if (rom.failed && !rom.vanilla) return out;
   out.party = 'yes';
   out.catch = 'yes';
   // held items, by name: none in Gen 1, Gen 2's aren't named (the app has no names for them); an expanded engine numbers
@@ -41,7 +44,9 @@ export function romFeatures(rom, addresses, { curatedCaps = false } = {}) {
   // level caps: a curated list, or caps read from the game's trainers – and its badges must be readable live (an
   // expanded engine's only through the badge flags its own scripts name)
   // (so must a decomp hack whose RAM moved – romloc.mjs gen3RamMoved – whose badges are read like an expanded engine's)
-  out.caps = curatedCaps || (rom.caps && (!(expanded || rom.data?.maps3?.moved) || Number.isInteger(rom.caps.badgeFlags))) ? 'yes' : 'no';
+  // (a DS hack whose species are mapped by name – Boundless Black 2 – keeps its base game's badges: no flags needed)
+  const flagsOnly = (expanded && h.system === 'gba') || rom.data?.maps3?.moved;
+  out.caps = curatedCaps || (rom.caps && (!flagsOnly || Number.isInteger(rom.caps.badgeFlags))) ? 'yes' : 'no';
   return out;
 }
 

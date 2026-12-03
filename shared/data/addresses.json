@@ -244,6 +244,16 @@
    "otNamesAddr": "0xD272",
    "nicknamesAddr": "0xD2B4",
    "nameLength": 11,
+   "box": {
+    "countAddr": "0xDA7F",
+    "speciesAddr": "0xDA80",
+    "monsAddr": "0xDA95",
+    "otNamesAddr": "0xDD29",
+    "nicknamesAddr": "0xDE05",
+    "structSize": 33,
+    "maxBox": 20,
+    "source": "pokeyellow.sym (pret symbols branch): wBoxDataStart (wNumInBox) 00:da7f, wBoxSpecies 00:da80, wBoxMons 00:da95, wBoxMonOT 00:dd29, wBoxMonNicks 00:de05 – the box chosen in the PC, one byte below Red/Blue's"
+   },
    "charset": "charset_gen1.json",
    "speciesTable": "gen1_index_to_dex.json",
    "inBattle": {
@@ -346,6 +356,17 @@
    "otNamesAddr": "0xDB4A",
    "nicknamesAddr": "0xDB8C",
    "nameLength": 11,
+   "box": {
+    "sram": true,
+    "countOffset": "0x2D6C",
+    "speciesOffset": "0x2D6D",
+    "monsOffset": "0x2D82",
+    "otNamesOffset": "0x3002",
+    "nicknamesOffset": "0x30DE",
+    "structSize": 32,
+    "maxBox": 20,
+    "source": "pokegold.sym: sBox / sBoxCount 01:ad6c, sBoxSpecies 01:ad6d, sBoxMons 01:ad82, sBoxMonOTs 01:b002, sBoxMonNicknames 01:b0de (pret symbols branch) – the box chosen in the PC lives in the cartridge's RAM, bank 1: offset in the battery save = 0x2000 + (address − 0xA000). A catch with a full party is written there at once (engine/pokemon/move_mon.asm SendMonIntoBox opens SRAM)."
+   },
    "charset": "charset_gen2.json",
    "speciesTable": "identity (species byte = National Dex)",
    "inBattle": {
@@ -449,6 +470,17 @@
    "otNamesAddr": "0xDB4A",
    "nicknamesAddr": "0xDB8C",
    "nameLength": 11,
+   "box": {
+    "sram": true,
+    "countOffset": "0x2D6C",
+    "speciesOffset": "0x2D6D",
+    "monsOffset": "0x2D82",
+    "otNamesOffset": "0x3002",
+    "nicknamesOffset": "0x30DE",
+    "structSize": 32,
+    "maxBox": 20,
+    "source": "pokesilver.sym: sBox / sBoxCount 01:ad6c, sBoxSpecies 01:ad6d, sBoxMons 01:ad82, sBoxMonOTs 01:b002, sBoxMonNicknames 01:b0de (pret symbols branch) – the box chosen in the PC lives in the cartridge's RAM, bank 1: offset in the battery save = 0x2000 + (address − 0xA000). A catch with a full party is written there at once (engine/pokemon/move_mon.asm SendMonIntoBox opens SRAM)."
+   },
    "charset": "charset_gen2.json",
    "speciesTable": "identity (species byte = National Dex)",
    "inBattle": {
@@ -560,6 +592,17 @@
    "otNamesAddr": "0xDDFF",
    "nicknamesAddr": "0xDE41",
    "nameLength": 11,
+   "box": {
+    "sram": true,
+    "countOffset": "0x2D10",
+    "speciesOffset": "0x2D11",
+    "monsOffset": "0x2D26",
+    "otNamesOffset": "0x2FA6",
+    "nicknamesOffset": "0x3082",
+    "structSize": 32,
+    "maxBox": 20,
+    "source": "pokecrystal.sym: sBox / sBoxCount 01:ad10, sBoxSpecies 01:ad11, sBoxMons 01:ad26, sBoxMonOTs 01:afa6, sBoxMonNicknames 01:b082 (pret symbols branch) – the box chosen in the PC lives in the cartridge's RAM, bank 1: offset in the battery save = 0x2000 + (address − 0xA000). A catch with a full party is written there at once (engine/pokemon/move_mon.asm SendMonIntoBox opens SRAM)."
+   },
    "charset": "charset_gen2.json",
    "speciesTable": "identity (species byte = National Dex)",
    "inBattle": {
@@ -2817,63 +2860,6 @@
    "verified": "community only; no decomp/symbols for Gen 5"
   },
   {
-   "id": "black2_boundless",
-   "name": "Pokémon Boundless Black 2 (ROM hack of Black 2 USA/Europe)",
-   "gen": 5,
-   "platform": "nds",
-   "language": "en",
-   "match": {
-    "headerCopyAddr": "0x027FFE00",
-    "headerCopyMainRamOffset": "0x3FFE00",
-    "titleOffset": "0x00",
-    "gameCodeOffset": "0x0C",
-    "gameCode": "IMWE",
-    "title": null,
-    "titleNote": "the hack gives the ROM a game code of its own (IMWE) and keeps Black 2's title: matched on both",
-    "headerTitle": "POKEMON B2"
-   },
-   "memory": {
-    "region": "Main RAM",
-    "base": "0x02000000",
-    "size": "0x400000",
-    "note": "Offset into a 4 MiB main-RAM dump = addr - 0x02000000. Pointers read from RAM are absolute (0x02xxxxxx); mask with 0x3FFFFF for an offset."
-   },
-   "structSize": 220,
-   "maxParty": 6,
-   "otNamesAddr": null,
-   "nicknamesAddr": null,
-   "namesInline": {
-    "nickname": "struct+0x48 (11 u16, 0xFFFF-terminated)",
-    "otName": "struct+0x68 (8 u16)"
-   },
-   "charset": "UTF-16LE (0xFFFF terminator)",
-   "speciesTable": "the hack's own: 1–649 as the National Dex, its Gen 6–9 Pokémon after the retail forms (710 Froakie … 1085 Pecharunt) – mapped by name from the ROM",
-   "fallback": "scan main RAM for PartyCore {u32 capacity=6; u32 count 1..6; mons[6]} and validate PK checksums (see live_ram.md)",
-   "partyPtrAddr": "0x02000024",
-   "partyMonsOffsetFromPtr": "0x197F8",
-   "partyCountOffsetFromPtr": "0x197F4",
-   "partyAddrSource": "found by souldew in the running hack (v1.0.4, fast player, 2026-11-29): the main pointer *(0x02000024) is 0x02239CC4 (Black 2: 0x02204CC4) and the save blocks behind it are 0xD0 longer before the party – the party block (capacity 6, count) at pointer + 0x197F0 instead of Black 2's + 0x19720, the trainer block 0x600 after it as in Black 2",
-   "inBattle": {
-    "addr": "0x021B5138",
-    "type": "u16",
-    "inBattleValues": [
-     "0x2100",
-     "0x2101"
-    ],
-    "notInBattleValues": [
-     "0x2800"
-    ],
-    "source": "NDS-Ironmon-Tracker (community)",
-    "verified": "as Black 2 (black2_us) – to be checked in the running hack",
-    "othersNotInBattle": true
-   },
-   "liveBattleParty": {
-    "monsOffsetFromPtr": "0x53610",
-    "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
-   },
-   "verified": "Black 2's addresses, to be checked in the running hack (Boundless Black 2 v1.0.4)"
-  },
-  {
    "id": "xy",
    "name": "Pokémon X / Y",
    "gen": 6,
@@ -2956,7 +2942,8 @@
      "version": "1.0",
      "addr": "0x08CF727C",
      "badges": "0x08C6DDD4",
-     "bag": "0x08C6AC80"
+     "bag": "0x08C6AC80",
+     "zoneSave": "0x08C6A7B2"
     }
    ],
    "source": "Citra-Tracker v2 (kcblack42) and Pokemon Stream Tool (Readek): party at the 1.0 address, XY 1.5 / ORAS 1.4 (and SM/USUM) also PokeReader (zaksabeast, reader_core/src/gen6|gen7/reader.rs); slots 0x1E4 apart, the PK6/PK7 party stats at +0x158",
@@ -3006,6 +2993,8 @@
     "blocks": 24,
     "inBattle": "0x341C8CCD",
     "isTrainer": "0x341C8CAC",
+    "partyTable": "0x30000484",
+    "partyTableSource": "Multi-PokemonFramework (semaj14): Battle::offset – the battle's six pointers to the player's battlers in its own order (the one out first). Not checked live: used only once its first member changes within a battle (#90)",
     "source": "Pokemon Stream Tool (Readek): Battle Pokemon.mjs / Read Battle Type.mjs (the base, in battle); the opponents follow the player's 12 battlers (Ultra Sun checked live). isTrainer: the battle type byte 0x21 before the in-battle flag, as found in Ultra Sun – Sun 1.0 has the same structure there (the type byte, a pointer at +4, the same block at +0x28; in-battle at +0x21) – checked live in Sun 1.0 (US cartridge): Hau's Popplio L5 type 1, a wild Pikipek L3 on Route 1 type 0, in-battle 1 in both; Kukui's demo battle leaves in-battle 0. The Stream Tool's 0x3421BD74 is unverified"
    },
    "zoneAddr": "0x34183CC6",
@@ -3048,6 +3037,8 @@
     "blocks": 24,
     "inBattle": "0x33FC1F65",
     "isTrainer": "0x33FC1F44",
+    "partyTable": "0x30000484",
+    "partyTableSource": "Multi-PokemonFramework (semaj14): Battle::offset – the battle's six pointers to the player's battlers in its own order (the one out first). Not checked live: used only once its first member changes within a battle (#90)",
     "source": "Pokemon Stream Tool (Readek): Battle Pokemon.mjs (the base, in battle). Checked live in Ultra Sun 1.0 (US cartridge): a wild Yungoos L3 at battler 12 (the opponents follow the player's 12), Hau's Popplio L5; isTrainer found by souldew – 1 from the trainer's cutscene on, 0 for a wild battle, also right after a trainer battle (the Stream Tool's 0x340178B9 reads 1 in wild battles too)"
    },
    "zoneAddr": "0x33F6D74A",

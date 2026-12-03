@@ -22,6 +22,7 @@
 //    a state is only resumed while the battery save on disk is still the one it was taken with, so an older state can
 //    never roll newer progress back.
 import { linkUnavailable, sameLinkSystem } from './link.mjs';
+import { systemGeneration } from './romid.mjs';
 
 /** Systems a Play together game can be on – the ones the link host runs (no 3DS link yet). */
 export const TOGETHER_SYSTEMS = ['gb', 'gbc', 'gba', 'nds'];
@@ -51,7 +52,7 @@ const WORLD_FAMILY = {
  */
 export function gameInfo(game, catalogGame = null) {
   const sys = String(game?.system || catalogGame?.system || '');
-  const gen = Number(catalogGame?.generation) || { gb: 1, gbc: 2, gba: 3, nds: 4, '3ds': 6 }[sys] || null;
+  const gen = Number(catalogGame?.generation) || systemGeneration(sys, game?.code) || null; // (a DS game by its code: French White is Gen 5)
   const hack = game?.hackId || game?.hackName ? String(game.hackName || game.hackId).slice(0, 60) : null;
   return { id: catalogGame?.id || game?.id || null, root: catalogGame?.variantOf || catalogGame?.id || game?.id || null, gen, system: sys || null,
     hack, code: String(game?.code || '').slice(0, 8) || null, quetzal: linkUnavailable(game) === 'hack' };
@@ -75,7 +76,8 @@ export function cleanGameInfo(v) {
  *   Gen 3 (Ruby, Sapphire, Emerald, FireRed, LeafGreen): the Cable Club between all five (FireRed/LeafGreen trade with
  *   Ruby/Sapphire/Emerald once the game's own story allows it).
  *   Gen 4 ↔ Gen 4 (Diamond, Pearl, Platinum, HeartGold, SoulSilver): the Union Room. Gen 5 ↔ Gen 5: the Union Room.
- * Shared World needs both games in the same map family with Shared World support (WORLD_FAMILY).
+ * Shared World needs both games in the same map family with Shared World support (WORLD_FAMILY) – on the DS in the
+ * English (US) version (worldWhy: 'language' otherwise).
  */
 export function linkWith(a, b) {
   const no = (why) => ({ trade: false, battle: false, world: false, why });
@@ -90,8 +92,15 @@ export function linkWith(a, b) {
     if (Math.min(a.gen, b.gen) === 1 && Math.max(a.gen, b.gen) === 2) return { trade: 'untested', battle: false, world: false, why: null };
     return no('gen');
   }
+  // Shared World on the DS reads RAM addresses souldew knows for the English (US) games only (shared/data/addresses.json):
+  // another language has the same maps, not the same addresses – no partners are drawn there. Trades and battles in the
+  // Union Room work in every language. (`worldWhy` only then, for the page's line)
+  if (world && (dsOtherLanguage(a) || dsOtherLanguage(b))) return { trade: true, battle: true, world: false, why: null, worldWhy: 'language' };
   return { trade: true, battle: true, world, why: null };
 }
+
+/** A DS game in a language without Shared World yet: its game code (CPUF, IPKD …) doesn't end in E (USA). */
+export const dsOtherLanguage = (g) => g?.system === 'nds' && /^[A-Z0-9]{4}$/.test(g.code || '') && g.code[3] !== 'E';
 
 /** Every pair of players with what they can do: [{ a, b, ...linkWith }] (slots in order). */
 export function linkPairs(games, slots) {

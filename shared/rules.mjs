@@ -11,6 +11,10 @@ export const DEFAULT_RULES = {
   gifts: 'area', // 'area' (a gift is that area's encounter) | 'free' | 'banned' – older docs say giftsCount: true/false
   giftsCount: true,
   levelCaps: true,
+  // the hard level cap (3.0.3, shared/live/hardcap.mjs): with level caps on, a Pokémon at the cap gains no more EXP and
+  // a Rare Candy does nothing – the game itself holds it (the fast player's GBA games, docs/DEVELOPMENT.md › "Hard level
+  // cap"). Off unless the host switches it on; runs from before it have none.
+  hardCap: false,
   failKillsPair: true,
   autoAssign: true,
   autoDeath: true,
@@ -52,15 +56,18 @@ export const DEFAULT_RULES = {
   // allows it only when the host switched it on; every import goes to the log, and what the save brings along doesn't
   // count (no catches, badges or trophies from it). A solo Nuzlocke asks its player instead.
   saveImports: false,
+  // the game clock (shared/clock.mjs): minutes on top of the computer's time for every player's DS / GBA / GBC game – the
+  // host's call in a SoulLink (everybody plays on the same clock, link sessions too); 0: the computer's time, as before
+  clock: 0,
   // (the Discord webhook is not a rule: it stays on this computer – GET/PUT /api/runs/:id/discord)
 };
 
 /**
  * The cheats a run's rules allow one by one (shared/live/cheats.mjs CHEATS names each cheat's group): Rare Candies, Max
  * Repels, the Master Ball, the other Poké Balls (Poké Ball, Ultra Ball), healing items (Full Restore, Revive, Max
- * Revive), money.
+ * Revive), money, Battle Points (the 3DS games that show them; 3.0.2 – an older app leaves the group out of a list).
  */
-export const CHEAT_GROUPS = ['rareCandy', 'maxRepel', 'masterBall', 'balls', 'healing', 'money'];
+export const CHEAT_GROUPS = ['rareCandy', 'maxRepel', 'masterBall', 'balls', 'healing', 'money', 'bp'];
 
 /**
  * What a run from before 3.0 allowed with its cheats rule – the two cheats there were ("Allow cheats (Rare Candies, Max
@@ -86,6 +93,9 @@ export function cheatSetOf(groups) {
   const g = CHEAT_GROUPS.filter((x) => groups.includes(x));
   return g.length === CHEAT_GROUPS.length ? 'all' : g.join(',');
 }
+
+/** Is the hard level cap on in these rules? Only together with the level caps it holds to. */
+export const hardCapOn = (rules) => !!rules?.levelCaps && rules.hardCap === true;
 
 /** What a new run starts with where it differs from DEFAULT_RULES (which older runs fall back to). */
 export const NEW_RUN_RULES = { startAtBalls: true, cheatSet: 'all' };
@@ -116,9 +126,9 @@ export const NUZLOCKE_RULES = { ...CLASSIC, autoAssign: true, sounds: true };
 // only what the players can do together (TOGETHER_RULE_KEYS); everything a challenge counts is off for good
 // (TOGETHER_FIXED wins over anything stored – a doc value written by hand, or a SoulLink's rules carried over, can never
 // turn on deaths, encounters, caps or a run that fails).
-export const TOGETHER_RULE_KEYS = ['linkTrades', 'linkBattles', 'linkWagers', 'linkWagerCap', 'raids', 'itemGifts', 'cheats', 'cheatSet', 'typeHelp'];
+export const TOGETHER_RULE_KEYS = ['linkTrades', 'linkBattles', 'linkWagers', 'linkWagerCap', 'raids', 'itemGifts', 'cheats', 'cheatSet', 'typeHelp', 'clock'];
 export const TOGETHER_FIXED = {
-  typeClause: 'off', dupes: 'off', missedDupes: false, shinyClause: false, gifts: 'free', giftsCount: false, levelCaps: false,
+  typeClause: 'off', dupes: 'off', missedDupes: false, shinyClause: false, gifts: 'free', giftsCount: false, levelCaps: false, hardCap: false,
   failKillsPair: false, autoAssign: false, autoDeath: false, lives: 0, livesPool: 'shared', startAtBalls: false,
   // a link battle or a raid is just for fun: nothing that goes down there "dies" – nothing ever does in this mode
   linkBattleDeaths: false, raidDeaths: false,

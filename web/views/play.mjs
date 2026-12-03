@@ -10,7 +10,8 @@ import { serverErrorText } from '../lib/errors.mjs';
 import { gameById, gameTitle, speciesName, hackById, itemName, moveName } from '../lib/data.mjs';
 import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
 import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry } from '/shared/live/parse.mjs';
-import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, locateCtrBag } from '/shared/live/cheats.mjs';
+import { systemGeneration } from '/shared/romid.mjs';
+import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, zCrystals, locateCtrBag, moneyMax } from '/shared/live/cheats.mjs';
 import { CheatMenu, cheatConfirmText, cheatDoneText, cheatFailText } from './cheatmenu.mjs';
 import { DeathReveal, effectiveSpeed } from '../lib/reveal.mjs';
 import { MusicKeyTracker } from '/shared/live/location.mjs';
@@ -18,11 +19,13 @@ import { probeGen67, runningVersion, locateCtrParty } from '/shared/live/gen67.m
 import { PlayHome } from './playhome.mjs';
 import { PartyGrid } from './party.mjs';
 import { PartnerScreens, PartnerTiles, usePartnerLayout, useScreenShare } from './partnerscreen.mjs';
-import { StatePanel, SaveAge, useSaveGuard, describeState, stateInfo, slotName, SHOT, MANUAL_SLOTS, AUTO_SLOT, otherCoreText } from './savestates.mjs';
+import { StatePanel, SaveAge, useSaveGuard, describeState, stateInfo, slotName, SHOT, MANUAL_SLOTS, AUTO_SLOT, otherCoreText, BROWSER_GB_CORE } from './savestates.mjs';
 import { RunStrip, LinkedPairs, GroupTrack, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
 import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romWramNow, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
 import { FeatureCheck, romFeatures } from '/shared/live/features.mjs';
-import { gymCapsFamily } from '/shared/routes.mjs';
+import { gymCapsFamily, hgssCaps, trialsPassed } from '/shared/routes.mjs';
+import { hardCapOn } from '/shared/rules.mjs';
+import { hardCapWant, hardCapRomWhy } from '/shared/live/hardcap.mjs';
 import { shiftEntry } from '/shared/live/romwram.mjs';
 import { TeamGuard } from '/shared/live/teamguard.mjs';
 import { RulesTab } from './board.mjs';
@@ -44,6 +47,7 @@ import { linkAllowed, linkedText, reasonText as linkReason, linkUnavailable, Lin
 import { claimPad } from '../lib/padnav.mjs';
 import { dockSide, dockHeight, pictureFor, rightDockWidth, BAR_H, DOCK_W } from '../lib/playlayout.mjs';
 import { Dock, LiveStatus, SlowChip, FfScaleChip, AttentionCard, useAttention, useDockFold, useSize, revealIn } from './playdock.mjs';
+import { useOverviewWindow, useOverviewFold, useOverviewSync } from '../lib/overview.mjs';
 import { TURBO_AUDIO, TURBO_AUDIO_EVENT, readTurboAudio, writeTurboAudio } from './settings/play.mjs';
 import { settingsLink } from '../lib/settingsindex.mjs';
 import { shinyThreshold } from '/shared/shiny.mjs';
@@ -52,6 +56,9 @@ import { presenceLoop, presenceBody } from '../lib/presence.mjs';
 import { resolveHotkeys, hotkeyOf, keyMatches } from '../lib/controls.mjs';
 import { uiScaleKeyDown, setPlayKeys } from '../lib/uiscale.mjs';
 import { hotkeyHint, comboLabel } from './guide.mjs';
+import { ClockMenu } from './clockmenu.mjs';
+import { targetClock, canSetClock, targetHasClock, saveClock, clockLabel } from '../lib/clock.mjs';
+import { hostSlotOf } from '/shared/hostrules.mjs';
 
 import { WagerPay } from '../lib/wagerpay.mjs';
 import { gameOfEntry, readMoney, moneyText, gameLinked } from '/shared/linkbattle.mjs';
@@ -154,7 +161,10 @@ export function PlayView() {
   }
   if (target.error) return html`<${PlayHome} />`;
   // 3DS: souldew's own player when its 3DS part is there (and Azahar isn't chosen in Settings), else Azahar on its own
-  if (target.system === '3ds' && (!status?.ctr?.ok || status?.config?.emulatorFor?.['3ds'] === 'azahar')) return html`<${ExternalPlay} target=${target} emu="azahar" />`;
+  // (ticket #72: no Vulkan on this computer – the page says why, instead of opening Azahar without a word)
+  if (target.system === '3ds' && (!status?.ctr?.ok || status?.config?.emulatorFor?.['3ds'] === 'azahar')) {
+    return html`<${ExternalPlay} target=${target} emu="azahar" noVulkan=${status?.ctr?.missing === 'vulkan' && status?.config?.emulatorFor?.['3ds'] !== 'azahar'} />`;
+  }
   const choice = status?.config?.emulatorFor?.[target.system] || 'builtin';
   if (choice !== 'builtin' && status?.emulators?.[choice]?.installed) return html`<${ExternalPlay} target=${target} emu=${choice} />`;
   if (running) return html`<${SwitchGame} next=${target} />`;
@@ -198,7 +208,9 @@ function CtrFailed({ fail, target, onClose }) {
     <div class="grow stack-s">
       <b>${t('ctr.failedTitle', 'The 3DS game has stopped')}</b>
       ${fail.message && html`<span class="small">${fail.message}</span>`}
-      ${!noAzahar && html`<span class="small muted">${t('ctr.failedHint', 'Some graphics cards and drivers can’t run souldew’s built-in 3DS player yet. Azahar, the free 3DS emulator, plays the same games – with live tracking. You can switch back any time in Settings › Games.')}</span>`}
+      ${!noAzahar && html`<span class="small muted">${fail.renderer === 'software'
+        ? t('ctr.failedSoftwareHint', 'Vulkan doesn’t work with this graphics card or its driver, and without the graphics card the game stopped. Azahar, the free 3DS emulator app, plays the same games – with live tracking – and can use the graphics card with OpenGL (its graphics settings). You can switch back any time in Settings › Games.')
+        : t('ctr.failedHint', 'Some graphics cards and drivers can’t run souldew’s built-in 3DS player yet. Azahar, the free 3DS emulator, plays the same games – with live tracking. You can switch back any time in Settings › Games.')}</span>`}
     </div>
     <div class="row">
       ${!noAzahar && html`<button class="btn small primary" data-pad-first disabled=${busy} onClick=${toAzahar}>${t('ctr.useAzahar', 'Play 3DS games in Azahar')}</button>`}
@@ -288,7 +300,7 @@ const GEN = { gb: 1, gbc: 2, gba: 3, nds: 4 };
  * you open another section: `mode` "full" fills the Play page, "mini" floats in the corner.
  */
 export function GameSession({ session, mode }) {
-  const { manifest, doc, me, applySnap, revealDeaths, ballsSeen, toast, docVersion, onlineSlots, navigate, closeSession, link, status, reloadStatus, runData, linkSessions, linkPlay, linkStatus, library, wagerRef, lastMoment } = useApp();
+  const { manifest, doc, me, applySnap, revealDeaths, ballsSeen, toast, docVersion, onlineSlots, navigate, closeSession, reopenSession, link, status, reloadStatus, runData, linkSessions, linkPlay, linkStatus, library, wagerRef, lastMoment } = useApp();
   const payRef = useRef(null); // link battle wagers into this game (web/lib/wagerpay.mjs) – only the player's own run game
   const target = session.target;
   // the launch animation (Settings › Play › Launch animation) – what the membership allows at this moment (shared/
@@ -344,10 +356,15 @@ export function GameSession({ session, mode }) {
   // list again on every reading doesn't render anew
   const [cheatGame, setCheatGame] = useState('');
   const liveRef = useRef({ entry: null, state: null }); // the live reader's game entry and state – the cheats find the bag with them
+  const capRead = useRef(null); // the hard level cap: the last read's badges and caps, with the moment of the game it was made in
   const [layout, setLayoutState] = useState(() => ls.get('sl-ds-layout', 'tb')); // tb | lr
   // 3DS screens (shared/ctrlayout.mjs): the player page arranges them, switchable while playing
   const [layout3ds, setLayout3dsState] = useState(() => (CTR_LAYOUTS.includes(ls.get('sl-3ds-layout', 'tb')) ? ls.get('sl-3ds-layout', 'tb') : 'tb'));
   const [layoutOpen, setLayoutOpen] = useState(false);
+  // The game clock (views/clockmenu.mjs): the offset this game started with (its player page has it – a change counts
+  // from the next start), and the menu
+  const [startClock] = useState(() => targetClock(target, { doc, manifest }));
+  const [clockOpen, setClockOpen] = useState(false);
   // 3DS: the screens scaled smoothly (linear filtering) instead of crisp pixels – switchable while playing
   const [smooth3ds, setSmooth3dsState] = useState(() => ls.get('sl-3ds-smooth', false) === true);
   const [ctrFail, setCtrFail] = useState(null); // the 3DS player stopped: { message } – offers Azahar instead
@@ -387,7 +404,9 @@ export function GameSession({ session, mode }) {
   const barRef = useRef(null);
   const barSize = useSize(barRef);
   const dockRef = useRef(null);
-  const [folded, setFolded] = useDockFold();
+  // the run overview in a window of its own (lib/overview.mjs, the dock's "Open in a window"): the dock folds away while it is open
+  const overview = useOverviewWindow();
+  const [folded, setFolded] = useOverviewFold(useDockFold(), overview.open);
   const attn = useAttention();
   const pl = usePartnerLayout();
   const [statesVer, setStatesVer] = useState(0); // bumped after every save → the open panel reads the list again
@@ -420,7 +439,8 @@ export function GameSession({ session, mode }) {
   // melonDS with its JIT, mGBA, SameBoy – at full speed with uncapped fast-forward, unless Settings › "Fast player" is
   // off or its part is missing. When it can't start the game, the session switches to the browser emulator by itself.
   const [nativeOn, setNativeOn] = useState(() => !!target.link || (target.system !== '3ds' && status?.config?.nativeCore !== false && !!status?.native?.cores?.[target.system] && !!status?.native?.ids?.[target.system]));
-  const core = target.system === '3ds' ? 'azahar-n3ds' : nativeOn ? status.native.ids[target.system] : isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD|IMW)/.test(target.code || '') ? 'desmume' : '';
+  // (the browser emulator's Game Boy: mGBA since 3.0.2 – its states have this id; Gambatte's before had none, savestates.mjs)
+  const core = target.system === '3ds' ? 'azahar-n3ds' : nativeOn ? status.native.ids[target.system] : isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD)/.test(target.code || '') ? 'desmume' : target.system === 'gb' || target.system === 'gbc' ? BROWSER_GB_CORE : '';
   // What fast-forward really reaches in this game on this computer (lib/reach.mjs), remembered per game and core: the
   // turbo steps it can't reach aren't offered – the highest one then plays as fast as the computer manages.
   // (3DS: "-2" – before 2.7.2 the 3DS player counted the pictures it got, not the frames the game ran, and so measured
@@ -460,6 +480,7 @@ export function GameSession({ session, mode }) {
   // The long-running loops below must always see the current applySnap (the doc may load later).
   const snapRef = useRef(applySnap);
   snapRef.current = applySnap;
+  const resyncRef = useRef(null); // "Re-sync from game" (the live loop sets it while the game runs)
   // Deaths shown when the game shows them (lib/reveal.mjs): the live loop runs every reading through it – the team,
   // the battle helper and the run see a Pokémon go down once the game has shown it; its death is recorded at once
   // (applySnapshot `held`). revealRef: the run reveals the held deaths the play view no longer holds.
@@ -473,6 +494,9 @@ export function GameSession({ session, mode }) {
   ballsRef.current = { waiting: target.kind === 'run' && !!doc && !!manifest && !!me && beforeBalls(doc, manifest, me), seen: ballsSeen };
   const emu = () => frame.current?.contentWindow?.__emu;
   const isRun = target.kind === 'run';
+  // (the hard level cap at the start – the player page boots held then; switched on later, the play view holds it itself.
+  // A run whose doc isn't here yet boots held too: the play view lets go as soon as it sees the rule is off)
+  const [hardRef0] = useState(() => isRun && (!doc || !manifest || (!isTogether(manifest) && !doc.get('run:status', null) && hardCapOn(getRules(doc, manifest)) && !hardCapRomWhy(manifest))));
   const solo = isRun && runMode(manifest) === 'nuzlocke';
   // Where you are and whom you fight, for the stream overlays (shared/overlay.mjs "where:<slot>"): written only
   // when the place or the battle changes, never per frame – the partners get it with the next sync like the rest.
@@ -775,24 +799,33 @@ export function GameSession({ session, mode }) {
     const onMsg = (e) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === 'emu-started') setPhase('running');
-      // the fast player couldn't start this game: the browser emulator takes over (a new frame)
+      // the fast player couldn't start this game: the browser emulator takes over (a new frame) – said once, calmly, so
+      // a slower fast-forward has a reason (#84); why it didn't start goes into "Save diagnostics"
       if (e.data?.type === 'emu-native-failed') {
-        diag('perf', { type: 'nativeFallback', message: String(e.data.message || '').slice(0, 300) });
+        const why = String(e.data.message || '').slice(0, 300);
+        diag('perf', { type: 'nativeFallback', system: target.system, game: target.gameId || target.code || null, message: why });
         setNativeOn(false);
+        toast({ kind: 'warn', title: t('play.nativeFellBack', 'Running in the browser emulator'),
+          text: t('play.nativeFellBackText', 'The fast player couldn’t start this game, so fast-forward is slower this time. The next start tries the fast player again.'),
+          action: { label: t('play.diag', 'Save diagnostics'), run: () => saveDiagnostics() } });
       }
       // the 3DS player stopped (the host crashed or gave up): say so over the game and offer Azahar for 3DS games
       if (e.data?.type === 'emu-error' && target.system === '3ds') {
-        diag('perf', { type: 'ctrFailed', message: String(e.data.message || '').slice(0, 500), detail: String(e.data.detail || '').slice(0, 1000) });
-        setCtrFail({ message: String(e.data.message || ''), code: e.data.code ? String(e.data.code) : null, detail: String(e.data.detail || '') });
+        const renderer = e.data.renderer ? String(e.data.renderer).slice(0, 20) : null;
+        diag('perf', { type: 'ctrFailed', message: String(e.data.message || '').slice(0, 500), detail: String(e.data.detail || '').slice(0, 1000), renderer });
+        setCtrFail({ message: String(e.data.message || ''), code: e.data.code ? String(e.data.code) : null, detail: String(e.data.detail || ''), renderer });
       }
       // the 3DS player stepped down to a safer renderer by itself (Settings › About › Troubleshooting › 3DS renderer: Automatic)
       if (e.data?.type === 'emu-renderer' && target.system === '3ds') {
         const labels = { compat: t('set.ctrRendererCompat', 'Vulkan (compatibility)'), software: t('set.ctrRendererSoftware', 'Software') };
         diag('perf', { type: 'ctrRenderer', from: String(e.data.from || ''), to: String(e.data.to || '') });
-        toast({ kind: 'warn', title: t('ctr.rendererSwitched', '3DS player: now with {mode}', { mode: labels[e.data.to] || String(e.data.to) }),
-          text: e.data.to === 'software' ? t('ctr.rendererSwitchedSoftware', 'The graphics driver couldn’t run the game with Vulkan, so it runs without the graphics card now – slower, but it runs. souldew remembers this for this graphics card; you can change it in Settings › About › Troubleshooting.')
+        // (Software: on most PCs far too slow to play, and Azahar's own Software renderer has crashed there too (#98) – the
+        // Azahar app with OpenGL is what plays the game on such a card: the toast leads there)
+        const soft = e.data.to === 'software';
+        toast({ kind: 'warn', ...(soft ? { ttl: 30000 } : {}), title: t('ctr.rendererSwitched', '3DS player: now with {mode}', { mode: labels[e.data.to] || String(e.data.to) }),
+          text: soft ? t('ctr.rendererSoftwareAzahar', 'Vulkan doesn’t work with this graphics card or its driver, so the game now runs without the graphics card – very slow on most computers, and it may stop. To play properly, use the Azahar app for 3DS games (Settings › Games): it plays the same games with live tracking and can use the graphics card with OpenGL.')
             : t('ctr.rendererSwitchedCompat', 'The game stopped right after starting, so souldew started it again in a more compatible Vulkan mode. souldew remembers this for this graphics card; you can change it in Settings › About › Troubleshooting.'),
-          action: { label: t('play.slowSettings', 'Open Settings'), run: () => navigate('settings', settingsLink('ctr-renderer')) } });
+          action: { label: t('play.slowSettings', 'Open Settings'), run: () => navigate('settings', settingsLink(soft ? 'emulator-for' : 'ctr-renderer')) } });
       }
       // the 3DS game runs but has shown nothing but black for a while (lib/ctrplayer.mjs watchBlack): a cut-off copy of the
       // game or a driver that can't draw it – say what helps, and keep it for "Save diagnostics"
@@ -800,6 +833,16 @@ export function GameSession({ session, mode }) {
         diag('perf', { type: 'ctrBlack', seconds: Number(e.data.seconds) || 0, renderer: String(e.data.renderer || ''), title: String(e.data.title || ''), frames: Number(e.data.frames) || 0, liveMemory: !!e.data.liveMemory });
         toast({ kind: 'warn', ttl: 30000, title: t('ctr.blackTitle', 'The 3DS game shows only a black screen'),
           text: t('ctr.blackText', 'If it stays black, the game file may be incomplete – remove it from the library and add the game again – or your graphics driver can’t draw it: try Settings › About › 3DS renderer › Software. “Save diagnostics” in the sound menu records what souldew sees.') });
+      }
+      // the 3DS player's stream to its host (ticket #77): every open and end – with the WebSocket's close code – for
+      // "Save diagnostics"; no picture over any way: what usually causes it (security software)
+      if (e.data?.type === 'emu-stream' && target.system === '3ds') {
+        diag('perf', { type: 'ctrStream', event: String(e.data.event || ''), kind: e.data.kind ? String(e.data.kind) : null, n: Number(e.data.n) || 0, frames: Number(e.data.frames) || 0,
+          ms: Number(e.data.ms) || null, running: e.data.running ?? null, why: e.data.why ? JSON.parse(JSON.stringify(e.data.why)) : null, next: e.data.next ? String(e.data.next) : null });
+      }
+      if (e.data?.type === 'emu-nopicture' && target.system === '3ds') {
+        diag('perf', { type: 'ctrNoPicture', kind: e.data.kind ? String(e.data.kind) : null, opens: Number(e.data.opens) || 0 });
+        toast({ kind: 'warn', ttl: 30000, title: t('ctr.noPictureTitle', 'No picture from the 3DS game'), text: String(e.data.message || '') });
       }
       if (e.data?.type === 'emu-key') onKey(e.data, true);
       if (e.data?.type === 'emu-pad') {
@@ -855,7 +898,11 @@ export function GameSession({ session, mode }) {
         const e = emu();
         const bytes = e?.ready ? e.getSave() : null;
         // a never-written cartridge (all 0xFF / 0x00) is not a save – don't put it on disk
-        return bytes?.length && !blank(bytes) ? bytes : null;
+        const ok = bytes?.length && !blank(bytes) ? bytes : null;
+        // (Gen 2 keeps the PC box chosen in Bill's PC in the cartridge's RAM: the live reader takes it from here –
+        // shared/live/parse.mjs readBoxGB2; a catch with a full team is written there at once)
+        if (ok) state.gbSram = ok;
+        return ok;
       } catch {
         return null; // emulator busy – next round
       }
@@ -970,6 +1017,11 @@ export function GameSession({ session, mode }) {
     let raidTimer = null;
     let offAudio = null; // the mixer's event feed (diagnostics)
     let inBattle = false; // the live battle reader sees a battle (the turbo mixer's 'battle' song key)
+    // "Save diagnostics" (ticket #56): was "where you left off" loaded ('loaded' | 'none' | 'olderSave' (the save on disk
+    // is newer) | 'otherCore' | 'missing' | 'failed'), and the game file's SHA-1 (a modified or bad dump)
+    let resumed = null;
+    const romHash = target.system === '3ds' ? Promise.resolve(null)
+      : api.get(`/api/diagnostics/romhash?rom=${encodeURIComponent(target.rom)}`).catch(() => null);
     (async () => {
       // 3DS: the game's saves are files in the host's folder, not a battery save handed to the player – what changes
       // when the game saves is their fingerprint (lib/ctrplayer.mjs saveStamp): it stands in for the save's hash.
@@ -1016,13 +1068,18 @@ export function GameSession({ session, mode }) {
         toast({ kind: 'death', title: t('play.saveLoadFailed', 'Couldn’t load your save'), text: t('play.saveLoadFailedText', 'Saving to disk is paused so your real save isn’t overwritten. Open the game again to retry.') });
       } else {
         const meta = ls.get(autoKey, null);
+        // (for "Save diagnostics", ticket #56: a game that froze and comes back frozen – was it this state?)
+        resumed = !meta ? 'none' : meta.save !== lastSave ? 'olderSave' : (meta.core || '') !== core ? 'otherCore' : 'failed';
         if (meta && meta.save === lastSave && (meta.core || '') === core) {
           try {
             const r = await fetch(stateUrl(AUTO_SLOT));
             if (r.ok && !stopped) {
               const ok = await Promise.resolve(emu().loadState(new Uint8Array(await r.arrayBuffer()))).catch(() => false);
-              if (ok !== false) flash(t('play.resumed', 'Picked up where you left off'));
-            }
+              if (ok !== false) {
+                resumed = 'loaded';
+                flash(t('play.resumed', 'Picked up where you left off'));
+              }
+            } else if (r.status === 404) resumed = 'missing';
           } catch {
             // start from the save instead
           }
@@ -1056,7 +1113,10 @@ export function GameSession({ session, mode }) {
       // the tracker falls back to the map's music when the song number doesn't follow the game (ROM hacks), and a battle
       // is 'battle' where the key doesn't cover battles (Gen 1–3, the 3DS games' zone)
       const songs = new MusicKeyTracker({ settle: 20 }); // (2 s of readings: the map settles before it is judged)
-      diag('session', { system: target.system, code: target.code || null, title: target.title || null, game: target.gameId || null, core: core || null, live: entry?.name || null, run: !!isRun });
+      const session = { system: target.system, code: target.code || null, title: target.title || null, game: target.gameId || null, core: core || null, live: entry?.name || null, run: !!isRun, resumed };
+      // (the hash of a big DS game takes a moment: the entry waits for it, a few seconds at most)
+      Promise.race([romHash, new Promise((r) => setTimeout(() => r(null), 8000))])
+        .then((h) => diag('session', { ...session, romSha1: h?.sha1 || null, romSize: h?.size ?? null }));
       let lastKey = null;
       let lastSpeed = 1;
       songTimer = setInterval(() => {
@@ -1118,6 +1178,20 @@ export function GameSession({ session, mode }) {
       let lastTeam = null; // the team the guard let through last
       let lastBalls = 0; // when the bag was last looked at for Poké Balls
       setFeatures(null);
+      // "Re-sync from game" (the team panel, #91): the reader starts over as if the game had just been opened – the team,
+      // the PC and the places souldew found them at are read anew – and the next snapshot matches the run with them (an
+      // encounter entered by hand gets its Pokémon where that is clear – web/lib/run.mjs looseLinker). Nothing the
+      // player entered is undone, nothing is filed twice.
+      resyncRef.current = () => {
+        if (stopped) return false;
+        for (const k of Object.keys(state)) if (k !== 'onDiag' && k !== 'gbSram') delete state[k];
+        teamGuard.reset();
+        lastTeam = null;
+        seenKeys = null;
+        lastLocate = 0;
+        diag('live', { type: 'resync' });
+        return true;
+      };
       const tick = () => {
         if (stopped) return;
         const e = emu();
@@ -1136,11 +1210,19 @@ export function GameSession({ session, mode }) {
           }
           // A GBA ROM hack on an expanded engine (romspecies.mjs) keeps neither the species numbers nor the RAM layout
           // of the game it was built from: reading it with that game's addresses would show made-up Pokémon. Say so.
-          // (and a Gen 5 hack with Pokémon of later generations: Boundless Black 2 – romspecies.mjs gen5Species)
-          const sp = entry.gen === 3 || (entry.gen === 5 && romSpeciesNow()?.gen === 5) ? romSpeciesNow() : null;
-          if (entry.gen <= 3 && !romDataReady()) {
+          // (so does a DS hack with a game code of its own – shared/hackprofiles.mjs: Boundless Black 2's Pokémon past 649
+          // are numbered its own way, read by the names in its ROM – romspecies.mjs gen5Species)
+          const sp = entry.gen === 3 || entry.hack ? romSpeciesNow() : null;
+          if ((entry.gen <= 3 || entry.hack) && !romDataReady()) {
             // (GB and GBA games are read once the ROM's own data is known – a moment after the start: a hack may keep
             // its variables elsewhere or other Pokémon in the slots)
+          } else if (entry.gen === 3 && romOwnNow()?.failed && !romOwnNow()?.vanilla) {
+            // the server's scan of this ROM gave up (too slow on a weak PC – ticket #52) and the file isn't a retail one:
+            // a hack read as the game it was built from shows no team and a wrong place ("Pallet Town" in Unbound) –
+            // nothing is read until the scan worked (web/lib/romdata.mjs asks again)
+            setLiveState({ status: 'romdata', entry: entry.name });
+            setHere(null);
+            setCheatGame('');
           } else if (sp?.engine === 'expanded' && !romSpeciesNow()?.map) {
             // an expanded engine whose species table can't be read: say so
             setLiveState({ status: 'hack', entry: entry.name });
@@ -1152,7 +1234,7 @@ export function GameSession({ session, mode }) {
             if (wram && wramEntry?.from !== entry) wramEntry = { from: entry, entry: { ...shiftEntry(entry, wram), wram } };
             // an expanded GBA engine (Run & Bun), or a decomp hack whose RAM moved (romloc.mjs gen3RamMoved): the team is
             // searched for, the place read through SaveBlock1; Rare Candies only where it kept the base game's bag
-            const expanded = sp?.engine === 'expanded' || (entry.gen === 3 && !!romMaps3Now()?.moved);
+            const expanded = entry.gen === 3 && (sp?.engine === 'expanded' || !!romMaps3Now()?.moved);
             const ent = wram ? wramEntry.entry : expanded ? scan3Entry(entry) : entry;
             if (expanded) setCheatGame(cheatsFor(ent).join(','));
             if (liveRef.current?.entry !== ent) liveRef.current = { ...liveRef.current, entry: ent }; // (the cheats use it)
@@ -1177,7 +1259,10 @@ export function GameSession({ session, mode }) {
             if (romDataReady() && (!fc || fcOwn !== romOwnNow())) {
               fcOwn = romOwnNow();
               const rd = romDataNow();
-              const curatedCaps = /^IP[KG]/.test(String(target.code || '')) || (!!rd?.vanilla && !!gymCapsFamily(target.gameId));
+              // (3DS: X/Y, ORAS by badges, Sun/Moon, Ultra Sun/Ultra Moon by trials – a 3DS game isn't checked for changes)
+              // (HeartGold/SoulSilver: the unmodified game and Definitive HG – routes.mjs hgssCaps)
+              const hg = /^IP[KG]/.test(String(target.code || '')) && (target.kind === 'run' ? !!hgssCaps(manifest) : !!rd?.vanilla);
+              const curatedCaps = hg || ((!!rd?.vanilla || rd?.header?.system === '3ds') && !!gymCapsFamily(target.gameId));
               fc = new FeatureCheck(romFeatures(rd, addresses, { curatedCaps }));
               fc.noteTypes(romFeatures(rd, addresses).types);
             }
@@ -1245,6 +1330,8 @@ export function GameSession({ session, mode }) {
               setLiveState({ status: 'live', entry: entry.name });
               if (Number.isInteger(entry.gen)) setLiveGen((g) => (g === entry.gen ? g : entry.gen));
               setLiveGame((g) => (g === entry.id ? g : entry.id || ''));
+              // Sun/Moon, Ultra Sun/Ultra Moon have no badges: the trials passed, by their Z-Crystals in the bag (the level cap)
+              const trials = entry.gen === 7 && !fight ? trialsPassed(entry.id, zCrystals(ent, e.read, state)) : undefined;
               if (fc) {
                 const gen = GEN[target.system] === 4 && entry.gen === 5 ? 5 : entry.gen;
                 fc.noteParty(res.party);
@@ -1256,7 +1343,7 @@ export function GameSession({ session, mode }) {
                 const joined = keys.filter((k) => !seenKeys.has(k));
                 for (const k of joined) seenKeys.add(k);
                 fc.noteCatch(joined.length);
-                if (res.badges !== undefined && (own?.caps || /^IP[KG]/.test(String(target.code || '')) || own?.vanilla)) fc.noteCap(0);
+                if ((res.badges !== undefined || trials !== undefined) && (own?.caps || /^IP[KG]/.test(String(target.code || '')) || own?.vanilla || (ent.platform === '3ds' && gymCapsFamily(target.gameId)))) fc.noteCap(0);
                 const ch = fc.changed();
                 if (ch.changed) {
                   diag('features', { status: ch.status, why: ch.why });
@@ -1266,10 +1353,14 @@ export function GameSession({ session, mode }) {
               // the battle goes along: a Pokémon that falls in it gets the opponent as its cause of death; the level caps
               // read from the game go along once its data is known (web/lib/run.mjs files them for the run)
               const romCaps = romDataReady() ? (own?.caps ? { caps: own.caps.caps, leaders: own.caps.leaders, final: own.caps.final } : null) : undefined;
+              // the hard level cap: what this read saw, for the moment of the game it was made in (a read from before a
+              // state was loaded says nothing about the game after it – web/lib/nativeplayer.mjs capJump)
+              const capE = entry.gen === 3 && e.levelCap ? e.levelCap() : null;
+              if (capE?.settled && romCaps !== undefined) capRead.current = { epoch: capE.epoch, badges: res.badges, romCaps, entry: entry.id };
               // (a game still in a link room after its session ended – it says so itself: nothing of it is the run's)
               const g0 = isRun && !target.link ? gameOfEntry(ent) : null;
               const linkedGame = !!g0 && gameLinked(g0, e.read, { inBattle: !!seen });
-              if (isRun) snapRef.current?.({ source: 'live', party, boxes: res.boxes || null, ...(res.box ? { box: res.box } : {}), game: entry.id, here: hereNow, ...(res.badges !== undefined ? { badges: res.badges } : {}), ...(romCaps !== undefined ? { romCaps } : {}), ...(linkedGame ? { linkedGame: true } : {}) }, { battle: fight, held: shown.held });
+              if (isRun) snapRef.current?.({ source: 'live', party, boxes: res.boxes || null, ...(res.box ? { box: res.box } : {}), game: entry.id, here: hereNow, ...(res.badges !== undefined ? { badges: res.badges } : {}), ...(trials !== undefined ? { trials } : {}), ...(romCaps !== undefined ? { romCaps } : {}), ...(linkedGame ? { linkedGame: true } : {}) }, { battle: fight, held: shown.held });
               const g = pay && gameNow();
               if (g) {
                 if (ent.gen === 3 && world3?.from !== ent) world3 = { from: ent, t: worldTable(ent) };
@@ -1459,8 +1550,10 @@ export function GameSession({ session, mode }) {
         if (watch.add(fps)) {
           const reached = watch.reached();
           const tips = slowTips({ system: target.system, backends: window.sls ? gpuBackends(PLATFORM) : [], native: nativeOn, nativeOff: !nativeOn && target.system !== '3ds' && !!status?.native?.cores?.[target.system] });
-          setSlow({ reached, tips });
-          diag('perf', { type: 'slow', reached, core: core || e.system?.() || null, tips });
+          // (3DS: the renderer it runs with – 'software' when Vulkan didn't work on this graphics card: the notice says so)
+          const renderer = target.system === '3ds' ? e.perf?.()?.renderer || null : null;
+          setSlow({ reached, tips, renderer });
+          diag('perf', { type: 'slow', reached, core: core || e.system?.() || null, tips, ...(renderer ? { renderer } : {}) });
         }
       }
       last = now;
@@ -1590,11 +1683,15 @@ export function GameSession({ session, mode }) {
     const q = new URLSearchParams({ system: target.system, rom: target.rom, key: target.soloKey || target.key, name: target.name, save: target.saveUrl });
     if (layout === 'lr') q.set('layout', 'left');
     if (wholePixels) q.set('px', 'whole');
+    if (startClock) q.set('clock', String(startClock)); // (the game clock: minutes on top of the computer's time)
+    // (the hard level cap: the game starts held – before its first frame, a state too – until its cap is read)
+    if (target.system === 'gba' && hardRef0) q.set('hardcap', '1');
     // (a link session's page also gets the game itself: once the session is over it goes on alone from there)
     if (target.link) {
       q.set('link', '1');
       q.set('session', target.link.id);
       if (target.link.model) q.set('model', target.link.model);
+      if (target.link.levelCap) q.set('linkcap', String(target.link.levelCap)); // (the hard level cap the session holds this seat at)
     }
     return `/playernative.html?${q}`;
   });
@@ -1607,8 +1704,8 @@ export function GameSession({ session, mode }) {
     const romKey = `${hash(new TextEncoder().encode(target.key)).replace(/\D/g, '')}`;
     const romUrl = `/rom/g${romKey}.${target.system}?src=${encodeURIComponent(target.rom)}`;
     const lay = layout === 'lr' ? '&layout=Left%2FRight&dlayout=left%2Fright' : '';
-    const wcore = isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD|IMW)/.test(target.code || '') ? 'desmume' : '';
-    return `/player.html?system=${target.system}${wcore ? `&core=${wcore}` : ''}${lay}${fullTurbo ? '' : '&fullturbo=0'}${wholePixels ? '&px=whole' : ''}&rom=${encodeURIComponent(romUrl)}&name=${encodeURIComponent(target.name)}&save=${encodeURIComponent(target.saveUrl)}&tap=${encodeURIComponent(t('play.tapToStart', 'Click to start'))}`;
+    const wcore = isDs && /^(IPK|IPG|IRB|IRA|IRE|IRD)/.test(target.code || '') ? 'desmume' : '';
+    return `/player.html?system=${target.system}${wcore ? `&core=${wcore}` : ''}${lay}${fullTurbo ? '' : '&fullturbo=0'}${wholePixels ? '&px=whole' : ''}${startClock ? `&clock=${startClock}` : ''}&rom=${encodeURIComponent(romUrl)}&name=${encodeURIComponent(target.name)}&save=${encodeURIComponent(target.saveUrl)}&tap=${encodeURIComponent(t('play.tapToStart', 'Click to start'))}`;
   });
   const src = nativeOn && target.system !== '3ds' ? nativeSrc : wasmSrc;
   const arn = target.system === '3ds' ? ctrLayoutAspect(layout3ds) : isDs ? (layout === 'lr' ? 512 / 192 : 256 / 384) : target.system === 'gba' ? 3 / 2 : 10 / 9;
@@ -1783,6 +1880,11 @@ export function GameSession({ session, mode }) {
   // the menu: this game's cheats that the run allows; the reason line is the same for all of them
   const cheatShown = cheatIds.filter(allowedHere);
   const cheatWhy = cheatWhyOf(cheatShown[0] || cheatIds[0] || 'rareCandy');
+  // "Re-sync from game": the live loop reads everything anew (resyncRef); says so, gives the game the keys back
+  const resync = () => {
+    if (resyncRef.current?.()) flash(t('play.resynced', 'Reading your team and PC from the game again …'), 2500);
+    focusGame();
+  };
   const doCheat = async () => {
     const pending = confirmCheat;
     setConfirmCheat(null);
@@ -1805,16 +1907,16 @@ export function GameSession({ session, mode }) {
     const where = [entry.id, bagLayoutKey(entry), String(pending.amount)].join(' · ');
     diag('cheat', { cheat: id, amount: pending.amount, game: entry.id, layout: bagLayoutKey(entry), ...(entry.platform === '3ds' ? { version: entry.partyAddrs?.[state?.g67]?.version || null } : {}), ...res });
     if (res.ok) {
-      if (isRun) logCheat(doc, manifest, me, { added: res.added, cheat: id, gen: entry.gen, ...(CHEATS[id].money ? { after: res.after } : {}) });
+      if (isRun) logCheat(doc, manifest, me, { added: res.added, cheat: id, gen: entry.gen, ...(CHEATS[id].money || CHEATS[id].bp ? { after: res.after } : {}) });
       flash(cheatDoneText(id, res), 2500);
     } else {
-      const f = cheatFailText(id, res, { gen: entry.gen, where });
+      const f = cheatFailText(id, res, { gen: entry.gen, where, moneyMax: moneyMax(entry) });
       toast({ kind: 'death', title: f.title, text: f.text });
     }
     focusGame();
   };
 
-  const gameGen = liveGen || GEN[target.system] || null;
+  const gameGen = liveGen || (GEN[target.system] ? systemGeneration(target.system, target.code) : null); // (a DS game by its code)
   const full = mode === 'full';
   const slots = isRun && manifest ? slotsOf(manifest) : [];
   // the partners' games – tiles in the dock, or windows over the play area – not with the game in the corner (it floats
@@ -1863,7 +1965,7 @@ export function GameSession({ session, mode }) {
               <button class="btn small ghost" data-pad-back onClick=${() => { setConfirmReset(false); focusGame(); }}>${t('common.cancel', 'Cancel')}</button>
             </div>`}
             ${confirmCheat && !confirmReset && !pendingLoad && html`<div class="screen-confirm" role="alertdialog" aria-live="assertive">
-              <span class="grow">${cheatConfirmText(confirmCheat)} ${isRun && !solo ? t('cheat.confirmRun', 'Everyone in the run sees it in the log.') : isRun ? t('cheat.confirmSolo', 'It goes into the run’s log.') : ''}</span>
+              <span class="grow">${cheatConfirmText(confirmCheat, { moneyMax: moneyMax(liveRef.current?.entry) })} ${isRun && !solo ? t('cheat.confirmRun', 'Everyone in the run sees it in the log.') : isRun ? t('cheat.confirmSolo', 'It goes into the run’s log.') : ''}</span>
               <button class="btn small primary" onClick=${doCheat}>${t('cheat.add', 'Add')}</button>
               <button class="btn small ghost" data-pad-back onClick=${() => { setConfirmCheat(null); focusGame(); }}>${t('common.cancel', 'Cancel')}</button>
             </div>`}
@@ -1873,6 +1975,23 @@ export function GameSession({ session, mode }) {
             ready=${phase !== 'loading'} cover=${insertCover(library, target, manifest)} cartColor=${game?.color} title=${target.label}
             onDone=${() => { setLaunching(false); focusGame(); }} />`}
         </div>`;
+  // The game clock: DS games, and Ruby/Sapphire/Emerald and Gold/Silver/Crystal (their cartridge clocks) – not in a link
+  // session (its consoles share the run's clock) and not on the 3DS (its own system clock)
+  const clockable = target.system !== '3ds' && !target.link && targetHasClock(target, manifest);
+  const clockNow = clockable ? targetClock(target, { doc, manifest }) : 0;
+  const clockEditable = canSetClock(target, manifest);
+  const clockTitle = startClock || clockNow ? `${t('clock.title', 'Game clock')}: ${clockLabel(startClock)}` : t('clock.title', 'Game clock');
+  const useClock = async (m) => {
+    if (clockEditable && m !== clockNow) {
+      try {
+        await saveClock(target, { doc, manifest, me }, m);
+      } catch (e) {
+        toast({ kind: 'death', title: t('clock.notSaved', 'Game clock not changed'), text: e.code === 'notHost' ? t('rules.notHostHere', 'Only the computer that created this run can change its rules.') : e.message });
+        return;
+      }
+    }
+    reopenSession(); // (the new clock counts from the start – the game comes back where it is)
+  };
   const barEl = html`<div class="session-bar" ref=${barRef} role="toolbar" aria-label=${t('play.controls', 'Game controls')}>
 ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.pause', 'Pause / resume') + hint('pause'), actions.pause, { 'data-pad-first': '' })}
           ${btn('reset', t('keys.reset', 'Reset the game (asks first)') + hint('reset'), actions.reset)}
@@ -1900,9 +2019,14 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
           </span>`}
           ${isDs && btn(layout === 'lr' ? 'layoutTb' : 'layoutLr', layout === 'lr' ? t('play.layoutTb', 'Screens on top of each other') : t('play.layoutLr', 'Screens side by side'), actions.layout)}
           ${btn('camera', t('keys.screenshot', 'Screenshot') + hint('screenshot'), actions.screenshot)}
+          ${clockable && html`<span class="layout-wrap">
+            ${btn('clock', clockTitle, () => setClockOpen(!clockOpen), { 'aria-expanded': clockOpen, 'aria-haspopup': 'dialog', class: `btn icon ${clockNow ? 'clock-on' : ''}` })}
+            ${clockOpen && html`<${ClockMenu} value=${clockNow} started=${startClock} editable=${clockEditable} hostName=${names?.[hostSlotOf(manifest)]?.name || ''}
+              onUse=${useClock} onClose=${() => { setClockOpen(false); focusGame(); }} />`}
+          </span>`}
           <span class="cheat-wrap">
             ${btn('candy', t('cheat.title', 'Cheats'), () => setCheatOpen(!cheatOpen), { 'aria-expanded': cheatOpen, 'aria-haspopup': 'dialog' })}
-            ${cheatOpen && html`<${CheatMenu} ids=${cheatShown} why=${cheatWhy} amount=${cheatAmount} onAmount=${setCheatAmount}
+            ${cheatOpen && html`<${CheatMenu} ids=${cheatShown} why=${cheatWhy} amount=${cheatAmount} onAmount=${setCheatAmount} moneyMax=${moneyMax(liveRef.current?.entry)}
               hint=${isRun && !solo ? t('cheat.hintRun', 'Everyone in the run sees it in the log. Save in the game to keep them.')
                 : isRun ? t('cheat.hintSolo', 'It goes into the run’s log. Save in the game to keep them.') : t('cheat.hintGame', 'Save in the game to keep them.')}
               ruleNote=${cheatShown.length > 0 && cheatShown.length < cheatIds.length}
@@ -1993,22 +2117,68 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       ? { kind: 'cap', section: 'place', title: t('attn.capOver', 'Over the level cap: Lv {lv} > {cap}', { lv: capNow.top, cap: capNow.cap }), text: t('attn.capOverText', 'Box or swap before the next boss.') }
       : { kind: 'cap', section: 'place', title: t('attn.capAt', 'Level cap reached: Lv {cap}', { cap: capNow.cap }), text: capNow.boss?.name ? t('attn.capNext', 'Next: {boss}', { boss: capNow.boss.name }) : '' });
   }, [capKey]);
+  // The hard level cap (shared/live/hardcap.mjs): the game holds EXP at the run's cap – the fast player's GBA games. The
+  // cap follows the badges read from the game; while they aren't read for this moment of it (just started, a state
+  // loaded) it holds everyone at HARDCAP_FREEZE. What it holds goes into the doc (`hardcap:<slot>`) for the team cards.
+  const hardOn = isRun && !!doc && !!manifest && !isTogether(manifest) && !doc.get('run:status', null) && hardCapOn(getRules(doc, manifest));
+  const hardRef = useRef(hardOn);
+  hardRef.current = hardOn;
+  const hardRom = useRef(null); // (a ROM hack or a ROM souldew doesn't know: never held – shared/live/hardcap.mjs)
+  hardRom.current = hardOn ? hardCapRomWhy(manifest) : null;
+  useEffect(() => {
+    if (phase !== 'running' || !isRun || !doc) return;
+    let busy = false;
+    const sync = async () => {
+      const e = emu();
+      if (busy || !e?.ready) return;
+      const on = hardRef.current;
+      const held = e.levelCap ? e.levelCap() : null;
+      if (!on && (!held || held.cap === null)) return void report(null);
+      // (a player page without the cap: the browser player – EmulatorJS – or the 3DS player)
+      const rom = hardRom.current;
+      const want = !held && on ? { cap: undefined, why: rom || (target.system === 'gba' ? 'browser' : 'system') } : hardCapWant({ on, held, read: capRead.current, rom });
+      if (want.cap !== undefined && held && want.cap !== held.cap) {
+        busy = true;
+        try {
+          const r = await e.setLevelCap(want.cap, held.epoch);
+          if (r && !r.ok && r.why !== 'stale' && r.why !== 'stopped') diag('hardcap', { want: want.cap, why: r.why });
+        } finally {
+          busy = false;
+        }
+      }
+      const now = e.levelCap ? e.levelCap() : null;
+      report(on ? { cap: now?.cap ?? null, why: want.why || null } : null);
+    };
+    const report = (v) => {
+      const k = `hardcap:${me}`;
+      const old = doc.get(k, null);
+      if (JSON.stringify(old) !== JSON.stringify(v) && !(v === null && old === null)) doc.set(k, v);
+    };
+    sync();
+    const id = setInterval(sync, 400);
+    return () => clearInterval(id);
+  }, [phase, isRun, doc, me]);
   // a battle starts while the dock is folded: its helper is one click away
   const battleKey = battle?.enemy ? `${battle.kind}:${battle.enemy.species}:${battle.enemy.level}` : null;
   const battleSeen = useRef(null);
   useEffect(() => {
     const prev = battleSeen.current;
     battleSeen.current = battleKey;
-    if (!battleKey || prev || !folded || mode !== 'full') return;
+    if (!battleKey || prev || !folded || overview.open || mode !== 'full') return; // (the overview window shows it already)
     const f = battle.enemy;
     attnShow({ kind: 'battle', section: 'battle', title: battle.kind === 'trainer' ? t('attn.trainer', 'Trainer battle: {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level })
       : t('attn.wild', 'Wild {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level }), text: t('attn.battleHelp', 'The battle helper is ready in the panel.') });
   }, [battleKey]);
+  // the overview window mirrors the dock (lib/overview.mjs): what it shows goes there while it is open
+  useOverviewSync(overview.open, { doc, manifest, runData, me, live: { label: target.label, isRun, here, liveOn: liveState.status === 'live', status: liveState.status,
+    game: liveRef.current?.entry || null, gen: gameGen, battle: battle?.enemy ? battle : null, mine: myParty, liveGame, noMoves: features?.moves === 'no', noItems: features?.items === 'no' } });
 
   // ---- the dock's parts ------------------------------------------------------------------------------------------------
   const head = html`<div class="dock-title"><b class="ellipsis" title=${target.label}>${target.label}</b>
       ${phase === 'running' && html`<${SaveAge} savedAt=${guard.savedAt} hasSave=${guard.hasSave} dirty=${guard.dirty} />`}</div>
     ${isRun && html`<button class="btn small ghost" onClick=${() => navigate('soullink', { run: target.runId })}><${Icon} name="link" size=${14} />${t('play.board', 'Board')}</button>`}
+    ${overview.available && html`<button class="btn icon ghost" title=${t('overview.openHint', 'Open this panel in a window of its own – drag it to another screen')} aria-label=${t('overview.open', 'Open in a window')}
+      onClick=${() => { overview.openWindow(); focusGame(); }}><${Icon} name="popout" size=${14} /></button>`}
     <button class="btn icon ghost" title=${t('play.close', 'Close game')} aria-label=${t('play.close', 'Close game')} onClick=${actions.close}><${Icon} name="close" size=${14} /></button>`;
   const placeEl = html`
     ${slow && html`<${SlowChip} slow=${slow} isDs=${isDs} native=${nativeOn} onClose=${() => { setSlow(null); focusGame(); }} />`}
@@ -2020,12 +2190,14 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
   const groups = isRun && names && !solo && !isTogether(manifest);
   const teamEl = html`
     <${LiveStatus} status=${liveState.status} phase=${phase} names=${names} me=${me} others=${others}
+      onResync=${isRun && !isTogether(manifest) && ['live', 'searching'].includes(liveState.status) ? resync : null}
       extra=${html`${worldOk && worldSupported && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} follow=${followOn} onFollow=${worldOwnFollow ? setFollowOn : null} />`}
         ${worldOk && !worldSupported && worldLanguage(liveRef.current?.entry) && html`<span class="tiny muted">${t('world.needsEnglish', 'Showing partners in your game needs the English (US) version of this game – the other languages keep their memory elsewhere. Trading and battling in the Union Room work in every language.')}</span>`}
         ${ownGame && html`<${PingButton} />`}`} />
     ${liveState.status === 'unsupported' && html`<span class="small muted">${isRun
       ? t('play.liveUnsupportedRun', 'This ROM isn’t in the memory table (other language or a hack with a changed layout). The run still works – enter catches by hand.')
       : t('play.liveNoneSolo', 'Live tracking reads Pokémon games – this one plays without it.')}</span>`}
+    ${liveState.status === 'romdata' && html`<span class="small muted">${t('play.liveRomData', 'souldew couldn’t finish reading this game file yet (a big ROM hack can take a few minutes on a slower PC), so your team isn’t tracked for now. It keeps trying by itself – restarting the game also starts it again.')}</span>`}
     ${liveState.status === 'hack' && html`<span class="small muted">${isRun
       ? t('play.liveHackRun', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon. The run still works: enter catches by hand.')
       : t('play.liveHackSolo', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon.')}</span>`}
@@ -2036,7 +2208,7 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       ? html`<${GroupTrack} mine=${myParty} gen=${gameGen} here=${hereArea} />`
       : isRun && names
         ? html`<${LinkedPairs} mine=${myParty} gen=${gameGen} compact=${!!battle?.enemy} />`
-        : liveState.status !== 'unsupported' && liveState.status !== 'hack' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout=${side === 'bottom' ? 'row' : 'grid'}
+        : liveState.status !== 'unsupported' && liveState.status !== 'hack' && liveState.status !== 'romdata' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout=${side === 'bottom' ? 'row' : 'grid'}
           accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${features?.items === 'no'} />`}`;
   // the link session (trades and battles, views/linkplay.mjs): its bar lives in the dock while the game is big – first on
   // the right, next to the place at the bottom; the folded strip shows its dot (and a question waits over the game)
@@ -2177,7 +2349,18 @@ function ScriptBridge({ fresh }) {
 }
 
 /** An external emulator that isn't installed yet (3DS: Azahar, the only way to play them). */
-function InstallEmulator({ target, emu }) {
+/**
+ * Why a 3DS game plays in Azahar although nobody chose it (ticket #72): the graphics driver has no Vulkan (Windows: no
+ * vulkan-1.dll – an old or generic driver, or one from Windows Update only), which souldew's own 3DS player needs.
+ */
+function NoVulkanNote() {
+  return html`<div class="warning stack-s" role="status">
+    <b>${t('ctr.noVulkanTitle', 'Your graphics driver has no Vulkan')}</b>
+    <div class="small">${t('ctr.noVulkanText', 'souldew’s own 3DS player needs it. Install the latest driver for your graphics card from NVIDIA, AMD or Intel and restart the computer – then 3DS games play in souldew again. Until then, they play in Azahar.')}</div>
+  </div>`;
+}
+
+function InstallEmulator({ target, emu, noVulkan = false }) {
   const { status, reloadStatus, toast } = useApp();
   const e = status.emulators[emu];
   const [busy, setBusy] = useState(false);
@@ -2194,6 +2377,7 @@ function InstallEmulator({ target, emu }) {
   };
   return html`<div class="stack-l">
     <div class="topbar"><h1>${target.label}</h1></div>
+    ${noVulkan && html`<${NoVulkanNote} />`}
     <section class="panel stack">
       <h2>${t('ext.needEmu', '{emu} is needed for this game', { emu: e.name })}</h2>
       <p class="small muted">${t('ext.needEmuText', 'Nintendo 3DS games run in {emu}, a free emulator. souldew downloads its latest release from GitHub and keeps it in its own folder.', { emu: e.name })}</p>
@@ -2335,7 +2519,7 @@ function SaveWatchLine({ runId, emu }) {
   return html`<p class="tiny faint" title=${st.path} role="status" aria-live="polite">${text}</p>`;
 }
 
-function ExternalPlay({ target, emu }) {
+function ExternalPlay({ target, emu, noVulkan = false }) {
   const { status, toast, liveInfo, manifest, me, route, setExternalRun } = useApp();
   const e = status.emulators[emu];
   const isRun = target.kind === 'run';
@@ -2365,10 +2549,11 @@ function ExternalPlay({ target, emu }) {
     if (isRun && manifest?.id) setExternalRun({ runId: manifest.id, rom: target.rom || null });
   }, [isRun, manifest?.id]);
   if (!e) return null;
-  if (!e.installed) return html`<${InstallEmulator} target=${target} emu=${emu} />`;
+  if (!e.installed) return html`<${InstallEmulator} target=${target} emu=${emu} noVulkan=${noVulkan} />`;
   const cia = /\.z?cia(?:$|&)/i.test(decodeURIComponent(target.rom || '')); // installed in Azahar, not started from the file
   return html`<div class="stack-l">
     <div class="topbar"><h1>${target.label}</h1></div>
+    ${noVulkan && html`<${NoVulkanNote} />`}
     <section class="panel stack">
       <h2>${t('ext.title', 'Playing with {emu}', { emu: e.name })}</h2>
       <div><button class="btn primary big" disabled=${launching} onClick=${launch}><${Icon} name="play" size=${16} />${t('ext.launch', 'Launch {emu}', { emu: e.name })}</button></div>

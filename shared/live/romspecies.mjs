@@ -10,16 +10,19 @@
 // through SaveBlock1 (shared/live/parse.mjs, location.mjs, web/views/play.mjs) – or says the hack isn't supported.
 
 import { hasMega, megaXY } from '../forms.mjs';
-import { ndsHeader, listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
+import { byteTable } from './charmap.mjs';
+import { listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
 import { gen5Messages } from './romloc.mjs';
+import { baseCodeOf } from '../hackprofiles.mjs';
 
 /** Gen 3 text → string (null when a byte isn't a character of the table). */
 function decode(rom, o, n, table) {
+  const tb = byteTable(table);
   let s = '';
   for (let k = 0; k < n; k++) {
     const c = rom[o + k];
     if (c === 0xff) return s;
-    const ch = table[c.toString(16).toUpperCase().padStart(2, '0')];
+    const ch = tb[c];
     if (ch === undefined || ch.length !== 1) return null;
     s += ch;
   }
@@ -216,7 +219,6 @@ export function gen3SpeciesMap(names, vanilla, dexNames, otherNames = []) {
  */
 export function romSpecies(rom, opts = {}) {
   try {
-    if (rom && rom.length >= 0x200 && !(rom[0xb2] === 0x96 && rom[3] === 0xea)) return gen5Species(rom, opts);
     if (!rom || rom.length < 0x200 || rom[0xb2] !== 0x96 || rom[3] !== 0xea) return null;
     const t = gen3SpeciesNames(rom, opts.gen3Charset);
     if (!t) return null;
@@ -235,65 +237,70 @@ export function romSpecies(rom, opts = {}) {
   }
 }
 
-// Black 2/White 2's texts (a/0/0/2): species names, item names, move names, ability names
-const B2W2_TEXT = { species: 90, items: 64, moves: 403, abilities: 374 };
-// the retail table: 649 species, then the egg, the bad egg and the props the field scripts use as Pokémon (650–708)
-const B2W2_RETAIL = 709;
-
-/** Black 2/White 2 ROM (or a hack that kept its texts) → its texts by B2W2_TEXT kind, or null. */
-function b2w2Texts(rom) {
-  const h = ndsHeader(rom);
-  // (IMW: Boundless Black 2 – a hack of Black 2 with a game code of its own)
-  if (!/^(IRE|IRD|IMW)/.test(h.code)) return null;
-  const msg = ndsFile(rom, 'a/0/0/2', listNdsFiles(rom));
-  if (!msg) return null;
-  const banks = parseNarc(msg);
-  const out = {};
-  for (const [k, i] of Object.entries(B2W2_TEXT)) {
-    const list = banks[i] ? gen5Messages(banks[i]) : [];
-    while (list.length && !list[list.length - 1]) list.pop();
-    out[k] = list;
-  }
-  return out;
-}
-
 /**
- * Gen 5 (Black 2/White 2 and their hacks): a retail game keeps the National Dex number in its Pokémon struct, and so
- * does a hack that only changed the Pokémon. A hack that added later generations (Boundless Black 2: 1,085 names – its
- * Gen 6–9 Pokémon after the retail props, 710 Froakie … 1085 Pecharunt, in an order of its own) stores its own index:
- * mapped by name like an expanded GBA engine's (10 letters: "Fletchindr", "ScreamTail" – gen3SpeciesMap). The retail
- * egg and props (650–708) are no Pokémon. → { gen: 5, engine: 'own', count, changed, map, unknown, source } or null
- * (a retail-sized table: nothing to map).
+ * Species data of a Gen 5 ROM (Black, White, Black 2, White 2 – and a hack with a game code of its own that is one of
+ * them: shared/hackprofiles.mjs). The retail games keep the National Dex number in the Pokémon's data, 1–649; a hack
+ * that added the later Pokémon (Boundless Black 2: 1,025 of them, 710–1085 in an order of its own) numbers those its own
+ * way – read here by the names in the ROM's species text, never by number. The text bank is the one in a/0/0/2 whose
+ * names 1–649 are the National Dex's (Black 2: bank 90 – 687 entries, the ones after 649 Egg, Bad Egg and placeholders).
+ * `opts` = { dexNames, dexNamesOther } as for romSpecies. → { gen: 5, engine: 'vanilla' | 'expanded', count, changed,
+ * map?, unknown?, source } (`map` only when a number past 649 names a Pokémon) or null. Never throws.
  */
-function gen5Species(rom, opts = {}) {
-  const t = b2w2Texts(rom);
-  // (the Gen 5 font's ♂ and ♀ come out of the text as ⑭ and ⑮: "Nidoran⑮")
-  const names = t?.species?.map((s) => s.replace(/⑭/g, '♂').replace(/⑮/g, '♀'));
-  if (!names || names.length <= B2W2_RETAIL || names.length > 4096) return null;
-  const vanilla = Array.from({ length: 650 }, (_, i) => i);
-  const m = gen3SpeciesMap(names, vanilla, opts.dexNames || [], opts.dexNamesOther || []);
-  for (let i = 650; i < B2W2_RETAIL && i < names.length; i++) {
-    m.map[i] = 0;
-    delete m.unknown[i];
-  }
-  // (a name left blank between the props and the new Pokémon: no Pokémon either)
-  for (const [i, n] of Object.entries(m.unknown)) if (!String(n).trim()) delete m.unknown[i];
-  const out = { gen: 5, engine: 'own', count: names.length - 1, changed: m.changed, map: m.map, unknown: m.unknown, source: { msg: `a/0/0/2#${B2W2_TEXT.species}` } };
-  if (m.forms) out.forms = m.forms;
-  return out;
-}
-
-/**
- * A Gen 5 hack's own item, move and ability names (romSpecies() found its own species table): its held items are
- * numbered its own way past the retail ones (Boundless Black 2: Mega Stones from 639 on), its moves and abilities
- * past the app's data (moves up to 919, abilities of its own). → { items, moves, abilities } (names by number) or null.
- */
-export function gen5OwnNames(rom) {
+export function gen5Species(rom, opts = {}) {
   try {
-    const t = b2w2Texts(rom);
-    if (!t || t.species.length <= B2W2_RETAIL) return null;
-    const clean = (list) => list.map((s) => (s && !/^[-?]+$/.test(s) ? s : ''));
-    return { items: clean(t.items), moves: clean(t.moves), abilities: clean(t.abilities) };
+    if (!rom || rom.length < 0x200) return null;
+    const code = baseCodeOf(String.fromCharCode(...rom.subarray(0x0c, 0x10))).slice(0, 3);
+    if (!/^IR[ABDE]$/.test(code)) return null;
+    const dex = opts.dexNames || [];
+    if (dex.length < 650) return null;
+    const files = listNdsFiles(rom);
+    const narc = ndsFile(rom, 'a/0/0/2', files);
+    if (!narc) return null;
+    const banks = parseNarc(narc);
+    const lists = [dex, ...(opts.dexNamesOther || [])];
+    const isDex = (i, n) => lists.some((l) => l?.[i] && nameKey(l[i]) === nameKey(n));
+    for (let b = 0; b < banks.length; b++) {
+      // (the games' text writes ♀ and ♂ as the private characters U+246E / U+246D – shown here as ⑮ / ⑭)
+      const names = gen5Messages(banks[b]).map((n) => n.replace(/\u246e/g, '♀').replace(/\u246d/g, '♂'));
+      if (names.length < 650) continue;
+      let same = 0;
+      for (let i = 1; i <= 649; i++) if (isDex(i, names[i])) same++;
+      // (fail closed: a bank that isn't the species names – or a hack that renamed most of them – maps nothing)
+      if (same < 640) continue;
+      while (names.length > 650 && !names[names.length - 1]) names.pop();
+      // 1–649 keep their numbers (the retail games' own); the rest by name – Egg, Bad Egg and blank slots are no Pokémon
+      const vanilla = Array.from({ length: 650 }, (_, i) => i);
+      const m = gen3SpeciesMap(names.map((n, i) => (i > 649 && /^(egg|bad egg)$/i.test(n.trim()) ? '' : n)), vanilla, dex, opts.dexNamesOther || []);
+      for (const k of Object.keys(m.unknown)) if (Number(k) > 649 && !nameKey(names[k])) delete m.unknown[k];
+      const mapped = m.map.filter((v, i) => i > 649 && v > 0).length;
+      const out = { gen: 5, engine: mapped ? 'expanded' : 'vanilla', count: names.length - 1, changed: m.changed, source: { msg: `a/0/0/2#${b}` } };
+      if (mapped) Object.assign(out, { map: m.map, unknown: m.unknown });
+      return out;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A Gen 5 hack's own item names (Boundless Black 2: 1,179 items, numbered its own way past Black 2's 638): the text bank
+ * in a/0/0/2 that names items 1–4 Master, Ultra, Great and Poké Ball and has more entries than the retail games' 639.
+ * → names by the game's item number, or null (a retail game – its numbers are the app's own – or no such bank).
+ */
+export function gen5ItemNames(rom) {
+  try {
+    const files = listNdsFiles(rom);
+    const narc = ndsFile(rom, 'a/0/0/2', files);
+    if (!narc) return null;
+    const want = ['MASTERBALL', 'ULTRABALL', 'GREATBALL', 'POKEBALL'];
+    for (const buf of parseNarc(narc)) {
+      const names = gen5Messages(buf);
+      if (names.length <= 639 || !want.every((w, i) => nameKey(names[i + 1]) === w)) continue;
+      while (names.length && !names[names.length - 1]) names.pop();
+      return names.length > 639 ? names : null;
+    }
+    return null;
   } catch {
     return null;
   }

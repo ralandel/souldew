@@ -74,8 +74,9 @@ export function FindPartnerLink({ game, partners, rules, class: cls = '' }) {
   const { navigate } = useApp();
   const acct = useAccount();
   const [open, setOpen] = useState(false);
-  // souldew Renaissance: the finder posts through the official account service to the official Discord – not without the account
-  if (!EDITION.accounts || !acct.loaded) return null;
+  // souldew Renaissance: the finder posts through the official account service to the official Discord – not without the
+  // account. (Until the saved sign-in is read, "signed out" isn't final – no "Sign in to find one" for a moment at start.)
+  if (!EDITION.accounts || !acct.known) return null;
   const on = !!acct.session?.signedIn;
   return html`<p class=${`small muted lfg-link ${cls}`}>
     <${Icon} name="friends" size=${13} />

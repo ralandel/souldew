@@ -9,6 +9,7 @@ import { summaryGB, summaryPk3, summaryPk45 } from '../monstats.mjs';
 import { readGen67, regions67, readGen67Battle, battleRegions } from './gen67.mjs';
 import { catchRate3ds } from './catch3ds.mjs';
 import { QUETZAL_PK3 } from './quetzal.mjs';
+import { hackProfile } from '../hackprofiles.mjs';
 
 const hex = (v) => (typeof v === 'string' ? parseInt(v, 16) : Number(v));
 const u16le = (b, o) => b[o] | (b[o + 1] << 8);
@@ -51,6 +52,14 @@ export function findEntry(table, header) {
     const m = g.match || {};
     if (m.title && title && (g.platform === 'gb' || g.platform === 'gbc') && long.startsWith(String(m.title).toUpperCase())) return g;
   }
+  // a hack with a game code of its own (shared/hackprofiles.mjs – Boundless Black 2's IMWE): its base game's entry, found
+  // through the party search like another-language DS games – and marked as the hack (`hack`), so that what isn't safe
+  // for it stays off (raids, cheats …) and nothing takes it for the base game
+  const prof = header.platform === 'nds' && code ? hackProfile({ system: 'nds', code }) : null;
+  if (prof) {
+    const base = games.find((g) => g.platform === 'nds' && String(g.match?.gameCode || '').toUpperCase() === prof.baseCode);
+    if (base) return { ...base, id: `${base.id}~${code}`, saveDataPtrAddr: null, partyBaseAddr: null, scanOnly: true, hack: prof.hackId };
+  }
   // Same game code family on DS (e.g. IPKD German HeartGold → IPKE layout via scan)
   if (header.platform === 'nds' && code.length === 4) {
     const fam = games.find((g) => g.platform === 'nds' && String(g.match?.gameCode || '').slice(0, 3) === code.slice(0, 3));
@@ -76,6 +85,16 @@ export function regionsFor(entry) {
   if (entry.gen >= 6) {
     // every update's party address, and its badge byte (Gen 6)
     const badges = (entry.partyAddrs || []).filter((a) => a.badges).map((a) => ({ addr: hex(a.badges), len: 1, name: 'badges' }));
+    // the save data's zone where it is known (Omega Ruby/Alpha Sapphire 1.0: location.mjs readCtr) – in one region with
+    // its update's badge byte (0x3623 bytes in all): the 3DS player watches 16 regions at most, and the bag and party
+    // searches count on the game's own taking no more than before
+    for (const a of entry.partyAddrs || []) {
+      if (!a.zoneSave || !a.badges) continue;
+      const r = badges.find((x) => x.addr === hex(a.badges));
+      const lo = Math.min(r.addr, hex(a.zoneSave));
+      const hi = Math.max(r.addr + r.len, hex(a.zoneSave) + 2);
+      if (hi - lo <= 0x4000) Object.assign(r, { addr: lo, len: hi - lo });
+    }
     const zone = entry.zoneAddr ? [{ addr: hex(entry.zoneAddr), len: 2, name: 'zone' }] : [];
     return [...regions67(entry).map((r) => ({ ...r, name: 'party' })), ...badges, ...battleRegions(entry), ...zone];
   }
@@ -139,12 +158,11 @@ export class LiveTables {
   withSpecies(sp, own = null) {
     if (!sp?.map) return this;
     const t = Object.create(this);
-    // a Gen 5 hack with Pokémon of later generations (romspecies.mjs gen5Species – Boundless Black 2): its struct holds
-    // its own index, not the National Dex number; its own item names (server/lib/romloc.mjs ownTables5)
+    // a Gen 5 hack with Pokémon past 649 (romspecies.mjs gen5Species – Boundless Black 2): the game's species numbers
+    // → National Dex by the ROM's names, its own item names (server/lib/romloc.mjs romData `items`); its moves are the
+    // National numbers already (the hack follows Generation 9's), its abilities up to 298 too (see pkMon)
     if (sp.gen === 5) {
-      t.idx5 = sp.map;
-      t.fake5 = sp.unknown && Object.keys(sp.unknown).length ? sp.unknown : null;
-      t.items5 = own?.items?.names || null;
+      t.sp5 = { map: sp.map, fake: sp.unknown && Object.keys(sp.unknown).length ? sp.unknown : null, max: sp.count || sp.map.length - 1, items: own?.items?.names || null };
       return t;
     }
     t.idx3 = sp.map;
@@ -209,7 +227,8 @@ function readGB(entry, read, T, state = {}) {
   // that far reads as the incoming mon's species and HP under the old mon's key – a death or an "evolution" that
   // never happened. So a party that changed counts once it reads the same twice in a row (one poll later).
   // (Gen 1: the box chosen in the PC too – a catch sent there is written a byte at a time as well)
-  const boxHead = gen === 1 && entry.box?.countAddr ? read(hex(entry.box.countAddr), 22) : null;
+  // (Gen 2: the box is in the cartridge's RAM – the battery save the player handed over, state.gbSram: readBoxGB2)
+  const boxHead = gen === 1 && entry.box?.countAddr ? read(hex(entry.box.countAddr), 22) : gen === 2 ? sramBox2(entry, state.gbSram) : null;
   const sig = `${Array.prototype.join.call(head.subarray(0, 1 + count), ',')}|${Array.prototype.join.call(mons.subarray(0, count * size), ',')}|${Array.prototype.join.call(nicks.subarray(0, count * entry.nameLength), ',')}${boxHead ? `|${Array.prototype.join.call(boxHead, ',')}` : ''}`;
   const changed = state.gbSig !== undefined && state.gbSig !== sig;
   state.gbSig = sig;
@@ -252,7 +271,7 @@ function readGB(entry, read, T, state = {}) {
   }
   // No party = title screen / intro (WRAM cleared): the badge byte means nothing yet – a 0 here would
   // lower the level cap and make the real count look "newly earned" once the save is loaded.
-  const box = count ? readBoxGB(entry, read, T) : null;
+  const box = !count ? null : gen === 1 ? readBoxGB(entry, read, T) : readBoxGB2(entry, state.gbSram, T);
   return { party, badges: count ? readBadgeBits(entry, read) : undefined, ...(box ? { box } : {}) };
 }
 
@@ -289,6 +308,63 @@ function readBoxGB(entry, read, T) {
       species, nickname: decodeText(nicks.subarray(i * entry.nameLength, (i + 1) * entry.nameLength), T.cs1, 0x50),
       level, hp: 0, maxHp: 0, status: 0, item: 0, moves: [d[8], d[9], d[10], d[11]].filter(Boolean),
       shiny: false, metLocation: null, metLevel: null, isEgg: false, otId, inBox: true,
+    });
+  }
+  return out;
+}
+
+/**
+ * Gen 2 keeps the box chosen in the PC in the cartridge's RAM, not in WRAM (pokecrystal / pokegold sBox, bank 1 –
+ * addresses.json `box`: offsets in the battery save), and a catch with a full party is written there at once (#83 for
+ * Gen 2). The live reader gets it from the battery save the player sends whenever the game writes it (`sram`:
+ * state.gbSram, web/views/play.mjs). Not for a hack whose RAM moved (entry.wram): its cartridge RAM isn't known.
+ * → the box's bytes (count … nicknames) or null.
+ */
+function sramBox2(entry, sram) {
+  const b = entry.box;
+  if (entry.gen !== 2 || !b?.sram || entry.wram || !sram) return null;
+  const at = hex(b.countOffset);
+  const end = hex(b.nicknamesOffset) + entry.nameLength * (b.maxBox || 20);
+  return sram.length >= end ? sram.subarray(at, end) : null;
+}
+
+/**
+ * The Gen 2 box (sramBox2) as catches, like Gen 1's readBoxGB: sBoxCount, sBoxSpecies (20 + 0xFF; 0xFD an egg),
+ * sBoxMons (box_struct, 32 bytes: the party struct's first 32 – species, item, moves, OT ID at +0x06, DVs at +0x15,
+ * caught data at +0x1D (Crystal), level at +0x1F), sBoxMonOTs, sBoxMonNicknames. null when it doesn't read as a box.
+ */
+function readBoxGB2(entry, sram, T) {
+  const raw = sramBox2(entry, sram);
+  if (!raw) return null;
+  const b = entry.box;
+  const max = b.maxBox || 20;
+  const size = b.structSize || 32;
+  const base = hex(b.countOffset);
+  const n = raw[0];
+  if (n > max || raw[1 + n] !== 0xff) return null;
+  const monsAt = hex(b.monsOffset) - base;
+  const nicksAt = hex(b.nicknamesOffset) - base;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const d = raw.subarray(monsAt + i * size, monsAt + (i + 1) * size);
+    const species = d[0];
+    const isEgg = raw[1 + i] === 0xfd;
+    if (!species || species > 251 || (!isEgg && raw[1 + i] !== species)) return null;
+    const level = d[0x1f];
+    if (level < 1 || level > 100) return null;
+    const otId = u16be(d, 0x06);
+    const dv = u16be(d, 0x15);
+    const atk = d[0x15] >> 4;
+    const def = d[0x15] & 15;
+    const spe = d[0x16] >> 4;
+    const spc = d[0x16] & 15;
+    out.push({
+      key: `g2-${otId.toString(16)}-${dv.toString(16).padStart(4, '0')}`,
+      species, nickname: decodeText(raw.subarray(nicksAt + i * entry.nameLength, nicksAt + (i + 1) * entry.nameLength), T.cs2, 0x50),
+      level, hp: 0, maxHp: 0, status: 0, item: d[0x01], moves: [d[2], d[3], d[4], d[5]].filter(Boolean),
+      shiny: def === 10 && spe === 10 && spc === 10 && [2, 3, 6, 7, 10, 11, 14, 15].includes(atk),
+      metLocation: entry.caughtData ? d[0x1e] & 0x7f || null : null, metLevel: entry.caughtData ? d[0x1d] & 0x3f || null : null,
+      isEgg, otId, inBox: true,
     });
   }
   return out;
@@ -487,6 +563,18 @@ function findGen3Party(read, T, state, hint = null, base = null) {
     const r = pk3Run(b, 0, T, state);
     return !r.torn && r.n === n;
   };
+  // A team found by the search, not at the base game's address: while the game loads a save – the base game's count
+  // still 0 – a lone copy of a Pokémon with a byte from 1 to 6 in front of it passes for a team (Unbound keeps one of the
+  // party in a buffer: a team of one, Rillaboom, read for the whole session – the real six at FireRed's gPlayerParty
+  // never came in; the board saw no catches, no deaths, partners "in the box"). Every few seconds the base game's
+  // address is looked at again, and once it holds a whole team it is the team (Complete FireRed Upgrade keeps it there).
+  if (state.party3 && base?.party && base.count && state.party3 !== base.party && Date.now() - (state.baseCheck3 || 0) >= 3000) {
+    state.baseCheck3 = Date.now();
+    if (okBase(base.count, base.party)) {
+      Object.assign(state, { count3: base.count, enemy3: base.enemy || base.party + team });
+      return (state.party3 = base.party);
+    }
+  }
   if (state.party3) {
     if (state.count3 === null) {
       // (a static array: kept unless it holds no team any more – a torn read is read again by readGen3)
@@ -862,11 +950,12 @@ function battleStatsOk(d, isEgg) {
 function pkMon(raw, gen, T) {
   const { data: d, checksumOk } = decryptPK4(raw);
   if (!checksumOk) return null;
-  const raw16 = u16le(d, 0x08);
-  // (a Gen 5 hack's own index → National Dex, or one of its own Pokémon – LiveTables.withSpecies)
-  const own5 = gen === 5 && T?.idx5;
-  const species = own5 ? T.idx5[raw16] || (T.fake5?.[raw16] ? FAKEMON + raw16 : 0) : raw16;
-  if (!species || (!own5 && species > 649)) return null;
+  // (a Gen 5 hack with Pokémon of its own past 649 – LiveTables.withSpecies `sp5`: the game's number → National Dex)
+  const S = gen === 5 ? T.sp5 : null;
+  const num = u16le(d, 0x08);
+  if (!num || num > (S ? S.max : 649)) return null;
+  const species = S ? S.map[num] || (S.fake?.[num] ? FAKEMON + num : 0) : num;
+  if (!species) return null;
   if (raw.length > 136 && !battleStatsOk(d, !!(u32le(d, 0x38) & 0x40000000))) return null;
   const pid = u32le(d, 0);
   const tid = u16le(d, 0x0c);
@@ -882,20 +971,22 @@ function pkMon(raw, gen, T) {
   const metLocation = gen === 5 ? u16le(d, 0x80) : metExt || u16le(d, 0x80);
   // where the egg came from (0: not from an egg) – Platinum/HGSS's own places in the extended field, like the met place
   const eggLocation = gen === 5 ? u16le(d, 0x7e) : u16le(d, 0x44) || u16le(d, 0x7e);
+  const item = u16le(d, 0x0a);
   return {
     key: `${pid.toString(16).padStart(8, '0')}-${tid}-${sid}`,
-    pid, species, nickname, isEgg: !!(iv32 & 0x40000000), item: u16le(d, 0x0a),
-    moves: [u16le(d, 0x28), u16le(d, 0x2a), u16le(d, 0x2c), u16le(d, 0x2e)].filter(Boolean),
+    pid, species, nickname, isEgg: !!(iv32 & 0x40000000), item,
+    // (the hack numbers its items its own way: the retail names would be wrong ones – its own name where its text has one)
+    ...(S ? { itemOwn: true, ...(item && S.items?.[item] ? { itemName: S.items[item] } : {}) } : {}),
+    // (Boundless Black 2's moves go up to 919, Generation 9's numbers)
+    moves: [u16le(d, 0x28), u16le(d, 0x2a), u16le(d, 0x2c), u16le(d, 0x2e)].filter((m) => m && (!S || m <= 919)),
     metLocation, eggLocation, metLevel: d[0x84] & 0x7f, gender: ['M', 'F', '-'][(d[0x40] >> 1) & 3],
     shiny: isShiny(pid, ((sid << 16) | tid) >>> 0, T),
     status: gen === 5 ? gen5Status(d[0x88]) : d[0x88], level: d[0x8c], hp: u16le(d, 0x8e), maxHp: u16le(d, 0x90),
-    // (a Gen 5 hack's own index, which its battle structs hold – gen5Struct; its held items by its own names)
-    ...(own5 && raw16 !== species ? { speciesRaw: raw16 } : {}),
-    ...(own5 && T.items5 ? { itemOwn: true, ...(u16le(d, 0x0a) && T.items5[u16le(d, 0x0a)] ? { itemName: T.items5[u16le(d, 0x0a)] } : {}) } : {}),
     // the alternate form (+0x40 bits 3–7: Rotom's appliances, Wormadam's cloaks, Shaymin's Sky Forme … – shared/forms.mjs)
     ...(d[0x40] >> 3 ? { form: d[0x40] >> 3 } : {}),
     // nature, ability, IVs, EVs (shared/monstats.mjs)
-    summary: summaryPk45(d, gen),
+    // (a hack's abilities past 255 – summaryPk45 – are the National numbers only up to 298 in Boundless Black 2)
+    summary: summaryPk45(d, gen, S ? { maxAbility: 298 } : {}),
   };
 }
 
@@ -985,27 +1076,45 @@ function readDS(entry, read, T, state) {
       return dsResult(entry, read, T, state, own.party);
     }
   }
-  // 2) remembered address from a previous scan
+  // 2) remembered address from a previous scan (Gen 5: one that isn't the trainer's own – picked before the save blocks
+  // were filled in – gives way to the trainer's own party once a scan finds it)
+  let kept = null;
   if (state.partyAddr) {
-    const party = readPartyCore(read, state.partyAddr, size, gen, T);
-    if (party) return scannedResult(entry, read, T, state, party, size);
-    state.partyAddr = null;
+    kept = readPartyCore(read, state.partyAddr, size, gen, T);
+    // (a few times at the scan's pace, then every 30 s: a game whose save blocks lie otherwise must not pay a 4 MB scan every 3 s)
+    const since = state.lastScan ? Date.now() - state.lastScan : Infinity;
+    const recheck = gen === 5 && !state.ownedTeam && since >= ((state.ownRechecks || 0) < 5 ? 3000 : 30000);
+    if (recheck) state.ownRechecks = (state.ownRechecks || 0) + 1;
+    if (kept && !recheck) return scannedResult(entry, read, T, state, kept, size);
+    if (!kept) state.partyAddr = null;
   }
   // 3) full scan (throttled by the caller)
   if (state.lastScan && Date.now() - state.lastScan < 3000) return null;
   state.lastScan = Date.now();
   const ram = read(0x02000000, 0x400000);
-  if (!ram) return null;
-  const hits = scanPartyCore(ram, size, gen, T, { limit: 24 });
-  if (!hits.length) return null;
-  // The canonical party is the lowest stable hit; battle copies come and go. Gen 4: the one in the save data of a
+  const hits = ram ? scanPartyCore(ram, size, gen, T, { limit: 24 }) : [];
+  if (!hits.length) return kept ? scannedResult(entry, read, T, state, kept, size) : null;
+  // The canonical party is the lowest stable hit; battle copies come and go. Gen 4/5: the one in the save data of a
   // trainer who owns a Pokémon of it – the lowest hit may be an opponent's party left in the heap after a battle (#89:
-  // a German HeartGold took the beaten trainer's team for the player's and the run ended)
-  const owned = gen === 4 ? hits.find((a) => ownedCopy(entry, read, T, a, size)) : null;
-  state.partyAddr = owned || hits[0];
+  // a German HeartGold took the beaten trainer's team for the player's and the run ended). Gen 5: the party block of the
+  // save data in RAM, with the trainer data block behind it (ownedCopy5) – a battle's copy has none.
+  const owned = gen === 4 ? hits.find((a) => ownedCopy(entry, read, T, a, size)) : gen === 5 ? hits.find((a) => ownedCopy5(read, T, a)) : null;
+  if (gen === 5) state.ownedTeam = !!owned;
+  state.partyAddr = owned || (gen === 5 && state.partyAddr && hits.includes(state.partyAddr) ? state.partyAddr : hits[0]);
   const party = readPartyCore(read, state.partyAddr, size, gen, T);
   if (!party) return null;
   return scannedResult(entry, read, T, state, party, size);
+}
+
+/**
+ * Gen 5: the party core at `addr` is the party block of the save data in RAM – the trainer data block behind it (TID/SID
+ * at +0x14, as readBadgesGen5 reads it) is the trainer of one of its Pokémon. A battle's copy of the party has nothing
+ * there, nor has an opponent's party.
+ */
+function ownedCopy5(read, T, addr) {
+  const party = readPartyCore(read, addr, G5_PK, 5, T);
+  const tr = party && read(addr + GEN5_TRAINER + 0x14, 4);
+  return !!tr && party.some((m) => m.key?.endsWith(`-${u16le(tr, 0)}-${u16le(tr, 2)}`));
 }
 
 /** Gen 4: the party core at `addr` lies in a save image whose trainer owns a Pokémon of it. */
@@ -1035,7 +1144,10 @@ function savedParty4(entry, read, T) {
 function dsResult(entry, read, T, state, party) {
   if (entry.gen === 5) {
     const boxes = readBoxesGen5(entry, read, T, state, party);
-    return { party, ...(boxes ? { boxes } : {}), badges: readBadgesGen5(entry, read, state, party) };
+    // a hack with more boxes than these 24 (shared/hackprofiles.mjs – Boundless Black 2's 40): only part of the PC, so
+    // handed on as catches (`box`), never as the whole PC – a Pokémon moved to box 25 isn't gone
+    const part = boxes && (hackProfile({ hackId: entry.hack })?.boxes || 24) > 24;
+    return { party, ...(boxes ? (part ? { box: boxes } : { boxes }) : {}), badges: readBadgesGen5(entry, read, state, party) };
   }
   return { party, boxes: readBoxesGen4(entry, read, T, state), badges: readBadgesGen4(entry, read, state, party) };
 }
@@ -1828,12 +1940,17 @@ const noBalls3 = (f) => !!(f & (0x80 | 0x200 | 0x10)) || ((f & 0x8000) !== 0 && 
  * copies found are re-read directly in between.
  */
 const SCAN_STEP = 0x100000;
-function scanStep(read, size, gen, T, state) {
-  const sc = state.scan || (state.scan = { off: 0, hits: [] });
+function scanStep(read, size, gen, T, state, code = null) {
+  const sc = state.scan || (state.scan = { off: 0, hits: [], code: [] });
   const ram = read(0x02000000 + sc.off, Math.min(SCAN_STEP + 8 + size, 0x400000 - sc.off)); // overlap: structs on the seam
   if (ram) for (const a of scanPartyCore(ram, size, gen, T, { limit: 16 })) sc.hits.push(a + sc.off);
+  // (Black/White, Black 2/White 2 in another language: where the battle code sits – battleCode5, on the same reads)
+  if (ram && code && !state.g5codeAt) for (const a of findBytes(ram, code.bytes)) sc.code.push(0x02000000 + sc.off + a);
   sc.off += SCAN_STEP;
   if (sc.off < 0x400000) return;
+  // the battle code found once in all of RAM (the battle runs): from now on that address says whether one does
+  const at = [...new Set(sc.code || [])];
+  if (code && at.length === 1) state.g5codeAt = at[0];
   // a copy the game was writing while the scan passed it doesn't look like one: keep the ones still held (below)
   const keep = [...(state.heldCopies?.keys() || [])];
   state.candidates = [...new Set([...sc.hits, ...keep])].slice(0, 24);
@@ -1843,7 +1960,68 @@ function scanStep(read, size, gen, T, state) {
 /** Odd battle-flag reads in a row (Gen 5) after a battle value before the battle counts as over. */
 const OTHER_STREAK = 3;
 
+/**
+ * Black/White and Black 2/White 2: the "battle flag" of the English games (addresses.json inBattle, 0x2100 in battle)
+ * is a word of the battle's own code – the game loads its battle overlay (Black/White overlay 93, Black 2/White 2
+ * overlay 167) over the field's overlay for each battle, and the field's code comes back when it ends. The other
+ * languages (scanOnly) load it elsewhere, so the English address says nothing there, and the heap copies alone ended
+ * every battle after 90 s (their HP never changes in Gen 5) – the "not caught" question came in the middle of the fight
+ * (#87, forum). So the reader looks for these bytes of that code (Thumb, without any address in them; the English flag
+ * word is the one at `flag`) on the reads of the heap search, and once they stand at exactly one place in RAM, that
+ * place is the flag: those bytes there – battle; anything else – none (with the English flag's few odd reads in a row).
+ * Checked against the overlays and ARM9 code of the four US/EU ROMs: in each, the bytes occur once – in that overlay,
+ * at the English flag (Black 0x021D0798, White 0x021D07B8, Black 2 0x021B5138, White 2 0x021B5178) – and in the RAM
+ * of White only during its battles (both rival battles, a wild battle), never in the house, town, lab or on Route 1.
+ * The other languages' overlays haven't been checked (no such ROMs here): where these bytes aren't found, the reader
+ * stays with the heap copies as before.
+ */
+const BATTLE_CODE5 = {
+  bw: { bytes: Uint8Array.from([0x00, 0x21, 0x21, 0x54, 0x92, 0x30, 0x21, 0x54, 0x01, 0x20, 0x28, 0x60, 0x75, 0x4e, 0x70, 0x1e]), flag: 0 },
+  b2w2: { bytes: Uint8Array.from([0x30, 0x1c, 0xfc, 0x30, 0x03, 0x60, 0x20, 0x1f, 0x32, 0x50, 0x10, 0x1c, 0x00, 0x21, 0x03, 0x22, 0x00, 0x23, 0x00, 0x24]), flag: 12 },
+};
+export function battleCode5(entry) {
+  if (entry?.gen !== 5 || !entry.scanOnly) return null;
+  const c = String(entry.match?.gameCode || '').slice(0, 3).toUpperCase();
+  return BATTLE_CODE5[c === 'IRB' || c === 'IRA' ? 'bw' : c === 'IRE' || c === 'IRD' ? 'b2w2' : ''] || null;
+}
+function findBytes(hay, needle) {
+  const out = [];
+  const n = needle.length;
+  // (one plain pass over two bytes that aren't zero – RAM is mostly zeros: ~1 ms per MB)
+  let k = 0;
+  while (k < n - 2 && (!needle[k] || !needle[k + 1])) k++;
+  const a = needle[k];
+  const b = needle[k + 1];
+  const end = hay.length - n + k;
+  outer: for (let i = k; i < end; i++) {
+    if (hay[i] !== a || hay[i + 1] !== b) continue;
+    const s = i - k;
+    for (let j = 0; j < n; j++) if (hay[s + j] !== needle[j]) continue outer;
+    out.push(s);
+    if (out.length > 4) break; // (more than one is no answer anyway)
+  }
+  return out;
+}
+function codeFlag(read, state, code) {
+  const b = read(state.g5codeAt, code.bytes.length);
+  if (!b) return null;
+  let on = true;
+  for (let k = 0; k < code.bytes.length && on; k++) on = b[k] === code.bytes[k];
+  if (on) {
+    state.flagOn = true;
+    state.otherStreak = 0;
+    return true;
+  }
+  state.otherStreak = (state.otherStreak || 0) + 1;
+  if (state.flagOn && state.otherStreak < OTHER_STREAK) return true;
+  state.flagOn = false;
+  return false;
+}
+
 function battleFlag(entry, read, state = {}) {
+  // Black/White, Black 2/White 2 in another language: the battle code, once found (battleCode5)
+  const code = state.g5codeAt ? battleCode5(entry) : null;
+  if (code) return codeFlag(read, state, code);
   // only flags checked in a running game (addresses.json `verified`: HeartGold, Platinum, Pearl) – the community
   // addresses of the others haven't been, and a wrong flag would hide every battle
   if (!entry.inBattle?.addr || !entry.inBattle.verified) return null;
@@ -1970,13 +2148,14 @@ function battleDS(entry, read, T, state, party) {
     note(state, 'overworld', flag);
     if (state.candidates?.length) retireCopies(read, size, entry.gen, T, state);
     state.battle = null;
-    state.battleHp = state.activePid = state.g5order = state.g5foeOrder = null;
+    state.battleHp = state.activePid = state.g5order = state.g5foeOrder = state.g5ill = null;
     state.scan = null;
     state.candidates = null;
     return null;
   }
-  scanStep(read, size, entry.gen, T, state);
-  if (flag && !state.candidates?.length) scanStep(read, size, entry.gen, T, state); // battle just began: hurry
+  const code = battleCode5(entry);
+  scanStep(read, size, entry.gen, T, state, code);
+  if (flag && !state.candidates?.length) scanStep(read, size, entry.gen, T, state, code); // battle just began: hurry
   // one of the player's Pokémon: its PID *and* its species (a copy is never mid-evolution). Wild Pokémon carry the player's
   // trainer ID, so the PID alone decides – and a wild one whose PID happens to be one of the team's (the game's random
   // numbers repeat after a reset or a reloaded state) made its one-Pokémon copy pass as the player's: the knocked-out
@@ -2027,8 +2206,10 @@ function battleDS(entry, read, T, state, party) {
   }
   state.heldCopies = nextHeld;
   const live = mine?.mons || null;
-  // a catching demo: someone else's battle, never the player's (no encounter, no death, no catch chance)
-  const demo = !mine && flag !== false ? catchingDemo(entry, foreign) : null;
+  // a catching demo: someone else's battle, never the player's (no encounter, no death, no catch chance). Boundless
+  // Black 2 keeps an untouched copy of the player's party in the heap during Bianca's demo (measured live) – one that
+  // hasn't changed in this battle and agrees with the save party doesn't make it the player's battle
+  const demo = (!mine || !mine.rank) && flag !== false ? catchingDemo(entry, foreign) : null;
   if (demo) {
     note(state, `demo ${demo.species}/${demo.level}`, flag);
     return (state.battle = { kind: 'wild', tutorial: true, enemy: { species: demo.species, level: demo.level, hp: demo.hp, maxHp: demo.maxHp, shiny: demo.shiny, moves: demo.moves }, active: null });
@@ -2081,7 +2262,7 @@ function battleDS(entry, read, T, state, party) {
     if (flag === null && state.battle) retireCopies(read, size, entry.gen, T, state); // battle ended (no flag)
     state.battleStartSig = undefined;
     state.battle = null;
-    state.battleHp = state.activePid = state.g5order = state.g5foeOrder = null;
+    state.battleHp = state.activePid = state.g5order = state.g5foeOrder = state.g5ill = null;
     return null;
   }
   // The active opponent: first one still standing (trainers send them in order). Gen 5: the copies keep the HP the
@@ -2124,9 +2305,14 @@ function battleDS(entry, read, T, state, party) {
     // (a Pokémon that grew a level in this battle: its struct has the new max HP, the save party the old one until the end)
     if (i >= 0 && hps.has(party[i].pid)) active = { index: i, hp: Math.min(hps.get(party[i].pid), party[i].maxHp), maxHp: party[i].maxHp, status: active?.status ?? party[i].status };
   }
+  // (Gen 5: a Pokémon with Illusion – Zorua, Zoroark, any with it in a randomized game – looks like another of its side
+  // until a hit breaks it: the panel shows what the game shows, its real self only in `real` – illusion5)
+  const as = structs ? illusion5(state, enemy.mons, foe, hpOf) : null;
+  const look = as ? { species: as.species, shiny: as.shiny, ...(as.form ? { form: as.form } : {}), real: { species: foe.species, ...(foe.form ? { form: foe.form } : {}) } }
+    : { species: foe.species, shiny: foe.shiny, moves: foe.moves, ...(foe.form ? { form: foe.form } : {}) };
   state.battle = {
     kind: enemy.mons.length > 1 || foe.key.split('-')[1] !== tid ? 'trainer' : 'wild',
-    enemy: { species: foe.species, level: foe.level, hp: foeHp ?? foe.hp, maxHp: foe.maxHp, shiny: foe.shiny, moves: foe.moves, ...(foe.form ? { form: foe.form } : {}), ...(structs ? foeStatus5(structs.get(foe.pid)) : foeStatusDS(entry, read, state, foe)) },
+    enemy: { ...look, level: foe.level, hp: foeHp ?? foe.hp, maxHp: foe.maxHp, ...(structs ? foeStatus5(structs.get(foe.pid)) : foeStatusDS(entry, read, state, foe)) },
     active,
     // the battle's own party copy: HP and status conditions as they are now (the save party gets them at the end)
     party: live && live.map((m) => ({ pid: m.pid, hp: m.hp, maxHp: m.maxHp, status: m.status })),
@@ -2245,7 +2431,7 @@ function gen5Struct(read, a, m, copies) {
   const maxHp = u16le(b, o + G5MON.maxHp);
   const hp = u16le(b, o + G5MON.hp);
   const level = b[o + G5MON.level];
-  if (u16le(b, o) !== (m.speciesRaw ?? m.species) || !maxHp || maxHp > 999 || hp > maxHp || level < 1 || level > 100) return null;
+  if (u16le(b, o) !== m.species || !maxHp || maxHp > 999 || hp > maxHp || level < 1 || level > 100) return null;
   const pp = u32le(b, 0);
   let inCopy = false;
   for (const [c, n] of copies) {
@@ -2370,6 +2556,7 @@ function gen5Foe(read, state, mons, hpOf, structs) {
   const { o, orders } = gen5Orders(read, state, 'g5foeOrder', mons, structs);
   if (!orders.length) return o?.last ?? null;
   const moved = orders.find((x) => x.some((i, k) => i !== k));
+  o.order = moved || orders[0]; // (the side's battle order now – illusion5)
   let out = moved ? moved[0] : 0;
   if (hpOf(mons[out]) === 0) {
     const up = mons.map((m, i) => i).filter((i) => hpOf(mons[i]) > 0);
@@ -2377,6 +2564,38 @@ function gen5Foe(read, state, mons, hpOf, structs) {
   }
   o.last = out;
   return out;
+}
+
+/**
+ * Gen 5: the Pokémon an opponent with the ability Illusion (149) looks like, or null. The game disguises it as it is sent
+ * out – as the last Pokémon of its side, in the battle's order, that can still fight (not itself; none: no disguise) –
+ * and the disguise breaks once a move hits it. So it is worked out when that Pokémon comes out (kept in state.g5ill
+ * while it stays) and dropped for good once its HP falls below what it came out with (a hit – damage over time breaks it
+ * here too, a little early). A wild Pokémon has no side to copy (one Pokémon): never disguised here. #83 (Black 2: the
+ * panel showed Zoroark while the game still showed the disguise).
+ */
+const ILLUSION = 149;
+function illusion5(state, mons, foe, hpOf) {
+  if (foe.summary?.ability !== ILLUSION || mons.length < 2) {
+    state.g5ill = null;
+    return null;
+  }
+  if (state.g5ill?.pid !== foe.pid) {
+    const order = state.g5foeOrder?.order?.length === mons.length ? state.g5foeOrder.order : mons.map((m, i) => i);
+    let as = null;
+    for (let k = order.length - 1; k >= 0 && !as; k--) {
+      const m = mons[order[k]];
+      if (m && m.pid !== foe.pid && !m.isEgg && hpOf(m) > 0) as = m;
+    }
+    state.g5ill = { pid: foe.pid, hp: hpOf(foe), as, broken: false };
+  }
+  const s = state.g5ill;
+  if (!s.as || s.broken) return null;
+  if (hpOf(foe) < s.hp) {
+    s.broken = true;
+    return null;
+  }
+  return s.as;
 }
 
 /** The battle from the battle structs; `live` is the battle's party copy (HP of the mons that aren't out). */
@@ -2457,7 +2676,7 @@ export function readLiveBattle(entry, read, T, state = {}, party = null) {
   try {
     if (entry.gen <= 2) return withCatchRates(holdEnemy(state, entry.battleEnemy && entry.inBattle ? battleGB(entry, read, T, state, party) : null), entry, T);
     if (entry.gen === 3) return withCatchRates(holdEnemy(state, entry.enemyPartyAddr && entry.inBattle ? battleGen3(entry, read, T, state) : null), entry, T);
-    if (entry.gen >= 6) return withCatchRates(readGen67Battle(entry, read, party), entry, T);
+    if (entry.gen >= 6) return withCatchRates(readGen67Battle(entry, read, party, state), entry, T);
     return withCatchRates(battleDS(entry, read, T, state, party), entry, T);
   } catch {
     return null;

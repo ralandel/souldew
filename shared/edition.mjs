@@ -12,6 +12,11 @@ export const EDITION = Object.freeze({
   name: 'souldew Renaissance',
   /** The data folder under the OS app-data folder (runs, saves, library, settings). Never shared with the official app. */
   dataFolder: 'souldew Renaissance',
+  /** Settings › Games › Data folder (server/lib/datamove.mjs): the pointer file next to the data folder that names a
+   *  moved one, and the empty browser profile a data move runs in – both sit in the OS app-data folder beside the
+   *  official app's (souldew-data-folder.json, souldew-maintenance), so they need names of their own. */
+  dataPointer: 'souldew-renaissance-data-folder.json',
+  maintenanceFolder: 'souldew Renaissance maintenance',
   /** Windows' AppUserModelID – must equal package.json → build.appId (taskbar grouping, notifications). */
   appId: 'com.pkmnrenaissance.souldew',
   /** Port of the local server the window loads. A fixed one keeps the page's storage across restarts; it differs from

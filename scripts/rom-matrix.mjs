@@ -80,20 +80,18 @@ process.env.SLS_DATA_DIR = join(out, 'data'); // server modules read it when the
 const only = (opt('only') || '').toLowerCase();
 
 const imp = (p) => import(pathToFileURL(join(root, p)).href);
-const { identifyRom, matchCatalog } = await imp('shared/romid.mjs');
+const { identifyRom, matchCatalog, matchHackHeader } = await imp('shared/romid.mjs');
 const { crc32Hex } = await imp('shared/checksum.mjs');
 const { applyPatch, detectPatchFormat, describePatch } = await imp('shared/patchers.mjs');
 const { findEntry } = await imp('shared/live/parse.mjs');
 const { romData } = await imp('server/lib/romloc.mjs');
-const { withEditionHacks } = await imp('server/lib/library.mjs');
 const { romFeatures } = await imp('shared/live/features.mjs');
 const { retailSingle } = await imp('shared/typechart.mjs');
 const { gymCapsFamily, vanillaCapFor, VANILLA_CAPS } = await imp('shared/routes.mjs');
 const { listZip, readZipEntry } = await imp('server/lib/zip.mjs');
 const { PLANS, planFor } = await imp('scripts/rom-matrix/plans.mjs');
 const json = (f) => JSON.parse(readFileSync(join(root, 'shared', 'data', f), 'utf8'));
-// (with this edition's own hacks – shared/data/catalog-edition.json, as the app's library has them)
-const catalog = withEditionHacks(json('catalog.json'), json('catalog-edition.json'));
+const catalog = json('catalog.json');
 const addresses = json('addresses.json');
 const SHARED = join(root, 'shared');
 
@@ -174,8 +172,10 @@ function identify(r) {
   const crc = crc32Hex(bytes);
   const m = id ? matchCatalog({ ...id, crc }, catalog) : null;
   // a ROM that was patched before (Too Many Types from a download site): a known version of a hack by its CRC32
-  const hack = r.hack || catalog.hacks.find((h) => (h.romCrc32 || []).includes(crc))?.id || null;
-  return Object.assign(r, { system: id?.system || null, code: id?.code || '', title: id?.title || '', crc, gameId: m?.game?.id || null, exactMatch: !!m?.exact, generation: m?.game?.generation || null, hack });
+  // (or by its header: a hack with a game code of its own – Boundless Black 2's IMWE – or a title of its own)
+  const hack = r.hack || catalog.hacks.find((h) => (h.romCrc32 || []).includes(crc))?.id || (id ? matchHackHeader(id, catalog)?.id : null) || null;
+  const base = !m && hack ? catalog.games.find((g) => g.id === catalog.hacks.find((h) => h.id === hack)?.baseGameId) : null;
+  return Object.assign(r, { system: id?.system || null, code: id?.code || '', title: id?.title || '', crc, gameId: m?.game?.id || base?.id || null, exactMatch: !!m?.exact, generation: m?.game?.generation || base?.generation || null, hack });
 }
 for (const r of roms) {
   identify(r);
@@ -309,7 +309,7 @@ for (const r of targets) {
   r.vanilla = d.vanilla;
   r.places = d.data ? { gen: d.data.gen, family: d.data.family, lang: d.data.lang, count: d.data.names.filter(Boolean).length, sample: d.data.names.filter(Boolean).slice(0, 4) } : null;
   r.species = d.species ? { engine: d.species.engine, count: d.species.count, changed: d.species.changed, unknown: Object.keys(d.species.unknown || {}).length } : null;
-  r.gen = { gb: 1, gbc: 2, gba: 3, nds: entry?.gen === 5 || /^(IR[ABDE]|IMW)/.test(r.code) ? 5 : 4 }[r.system] || null;
+  r.gen = { gb: 1, gbc: 2, gba: 3, nds: entry?.gen === 5 || /^IR[ABDE]/.test(r.code) ? 5 : 4 }[r.system] || null;
   if (r.system === 'gbc' && entry?.gen === 1) r.gen = 1;
   if (r.system === 'gb' && entry?.gen === 2) r.gen = 2;
   r.romFacts = { header: d.header, species: d.species, data: d.data, types: d.types, caps: d.caps, items: d.items, vanilla: d.vanilla };

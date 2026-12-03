@@ -73,7 +73,7 @@ test('no souldew account (3.0): the server says so, every other account route is
 test('3.0.1: no daily usage count and no partner finder in this build', () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.match(read('server/app.mjs'), /createUsage\(\{[^\n]*allowed: EDITION\.presence && \(/, 'allowed false: no timer, no request, no usage.json');
-  assert.match(read('web/views/findpartner.mjs'), /export function FindPartnerLink\([\s\S]*if \(!EDITION\.accounts \|\| !acct\.loaded\) return null;/);
+  assert.match(read('web/views/findpartner.mjs'), /export function FindPartnerLink\([\s\S]*if \(!EDITION\.accounts \|\| !acct\.known\) return null;/);
 });
 
 test('Play together and the 3.0 multiplayer modules take every slot of 8', async () => {
@@ -83,4 +83,24 @@ test('Play together and the 3.0 multiplayer modules take every slot of 8', async
   assert.match(read('web/lib/linksession.mjs'), /const SLOT_RE = \/\^p\[1-8\]\$\/;/);
   assert.match(read('shared/raid.mjs'), /const SLOTS = ALL_SLOTS;/);
   assert.match(read('web/views/playtogether.mjs'), /length: MAX_PLAYERS - 1/);
+});
+
+test('3.0.2 data folder move: its pointer and its maintenance profile are this build\'s own, never the official app\'s', async () => {
+  // both sit in the OS app-data folder next to the official app's: souldew-data-folder.json, souldew-maintenance
+  const { POINTER_FILE } = await import('../server/lib/datamove.mjs');
+  assert.equal(POINTER_FILE, EDITION.dataPointer);
+  assert.notEqual(POINTER_FILE, 'souldew-data-folder.json');
+  assert.notEqual(EDITION.maintenanceFolder, 'souldew-maintenance');
+  assert.notEqual(EDITION.maintenanceFolder, EDITION.dataFolder);
+  const main = readFileSync(new URL('../electron/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /const DEFAULT_DATA = join\(APP_DATA, EDITION\.dataFolder\);/);
+  assert.doesNotMatch(main, /'SoulLink Studio'|'souldew-maintenance'|\|\| 47390\b/);
+  assert.match(main, /\|\| EDITION\.port;/);
+});
+
+test('3.0.3: the run overview window carries this build\'s name', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('electron/main.mjs'), /title: 'souldew'/);
+  assert.match(read('web/overview.html'), new RegExp(`<title>${EDITION.name}</title>`));
+  assert.doesNotMatch(read('web/overview.mjs'), /: 'souldew';/);
 });

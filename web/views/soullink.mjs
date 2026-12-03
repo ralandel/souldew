@@ -10,7 +10,7 @@ import { PRESETS, DEFAULT_VALUES, localizeRandomizer, randomSeed, sameSettings, 
 import { Cart, coverOf } from './library.mjs';
 import { RestartModal } from './restart.mjs';
 import { mySlotIn } from '../lib/restart.mjs';
-import { numberedName, baseRomsFor, needsIdenticalRom, pairJoin, joinGameId } from '/shared/restart.mjs';
+import { numberedName, baseRomsFor, needsIdenticalRom, pairJoin, joinGameId, isHackRun, ownWorldJoin, sharedSeedOf } from '/shared/restart.mjs';
 import { pairMate } from '/shared/pair-titles.mjs';
 import { ALL_SLOTS, MAX_PLAYERS, slotsOf, runMode, runSection, othersOf, defaultRunName } from '/shared/slots.mjs';
 import { NewTogether, TogetherJoinStep, TogetherBoard, TogetherIntro } from './playtogether.mjs';
@@ -612,6 +612,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   const [patchId, setPatchId] = useState(() => (from ? (from.patch ? (patchesFor(rom).find((p) => p.sha1 && p.sha1 === from.patch.sha1) || preferredPatch(rom))?.id || null : null)
     : (picked && patchesFor(rom).some((p) => p.id === picked.id) ? picked.id : preferredPatch(rom)?.id || null)));
   const [inspect, setInspect] = useState(null);
+  const [recheck, setRecheck] = useState(0); // "Check again" (a check that ran out of time or memory – #78)
   const [randomize, setRandomize] = useState(from ? from.randomizer?.enabled !== false : true);
   const oldValues = from?.randomizer?.values && Object.keys(from.randomizer.values).length ? from.randomizer.values : null;
   // (the old run's generation: options of other generations – Gen 7's totems – don't decide which preset it was)
@@ -640,7 +641,8 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   // another shiny rate for the game (Gen 3–5 originals, patched into every player's game – a restart keeps it)
   const [shinyRate, setShinyRate] = useState(from?.shiny?.rate || NORMAL_RATE);
   const [shinyTrainers, setShinyTrainers] = useState(!!from?.shiny?.trainers);
-  const [seedMode, setSeedMode] = useState(from?.randomizer?.sharedSeed ? 'shared' : 'separate');
+  // (a restart keeps the old run's seed model – sharedSeedOf: a run from before the flag by its seeds)
+  const [seedMode, setSeedMode] = useState(from && sharedSeedOf(from) ? 'shared' : 'separate');
   const [seeds, setSeeds] = useState(() => Object.fromEntries(ALL_SLOTS.map((s) => [s, randomSeed()])));
   const [names, setNames] = useState(() => (from ? namesFrom(from, status?.config?.playerName || '') : { ...Object.fromEntries(ALL_SLOTS.map((s) => [s, ''])), p1: status?.config?.playerName || '' }));
   const [buildFor, setBuildFor] = useState('all');
@@ -660,14 +662,25 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
     setInspect(null);
     setError(null); // an error of the previous pick (e.g. a patch that didn't fit) doesn't apply to this one
     api.post('/api/rom/inspect', { romId: rom.id, patchId }).then((r) => {
-      // diagnostics: the game the randomizer's trial run stopped on, and where (a report then names the data it choked on)
-      // – the patch by what it is (its hack, its checksum), never by its id: a library id is the file's absolute path
-      if (r?.reason === 'randoCrash') diag('rando', { game: rom.gameId || null, code: rom.code || null, hack: rom.hackId || null, patch: patchDiag(patchesFor(rom).find((p) => p.id === patchId)), what: r.what || null, trace: r.trace || null });
+      // diagnostics: why this game can't be randomized (#78 – one message stood for several causes): the check ran out of
+      // time or memory, the randomizer couldn't read the game, or its trial run stopped (on what, and where – a report
+      // then names the data it choked on); and when the shiny check wasn't found. The patch by what it is (its hack, its
+      // checksum), never by its id: a library id is the file's absolute path
+      const i = r?.info;
+      const shinyOff = r?.shiny?.ok === false && ['code', 'hack'].includes(r.shiny.reason);
+      if (i?.unsupported || shinyOff) {
+        diag('rando', { type: 'inspect', game: rom.gameId || null, code: rom.code || null, romCode: i?.romCode || null, hack: rom.hackId || null,
+          patch: patchDiag(patchesFor(rom).find((p) => p.id === patchId)), reason: i?.unsupported ? i.reason || null : null, missingTool: i?.missingTool || null,
+          what: i?.what || null, trace: i?.trace || null, shiny: shinyOff ? r.shiny.reason : null });
+      }
       if (!off) setInspect(r);
     })
-      .catch((e) => { if (!off) { setInspect({ failed: true, info: { unsupported: true } }); setError(e.message); } });
+      .catch((e) => {
+        diag('rando', { type: 'inspect', game: rom.gameId || null, code: rom.code || null, patch: patchDiag(patchesFor(rom).find((p) => p.id === patchId)), failed: String(e.code || e.message || e).slice(0, 200) });
+        if (!off) { setInspect({ failed: true, info: { unsupported: true } }); setError(e.message); }
+      });
     return () => { off = true; };
-  }, [rom?.id, patchId]);
+  }, [rom?.id, patchId, recheck]);
 
   useEffect(() => {
     let off = false;
@@ -703,7 +716,8 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   const hackNoUpr = hack?.uprCompatible === 'no';
   const canRandomize = inspect && !inspect.info?.unsupported && !hackNoUpr;
   const ctr = inspect?.patched?.system === '3ds';
-  // the other title of the game's pair (HeartGold → SoulSilver): partners may play it in a run without randomizer or hack
+  // the other title of the game's pair (HeartGold → SoulSilver): partners may play it in any run without a ROM hack –
+  // randomized, they get the same settings in a world of their own
   const mate = !solo && game && !hack && !customHack && !patchId ? gameById(pairMate(game.variantOf || game.id)) : null;
   const step = { who: 1, game: 2, randomizer: 3, rules: 4, build: 5 };
   const friends = friendData?.friends || [];
@@ -830,6 +844,9 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         : inspect.failed ? t('new.checkFailed', 'This combination of game and ROM hack doesn’t work – see the message above.')
         // (a hack with a randomizer of its own – Pokémon Quetzal: its new-game options)
         : hackNoUpr && hack?.ownRandomizer ? t('new.ownRandomizer', 'souldew can’t randomize {hack} – but the hack has a randomizer of its own: switch it on in the game’s options when you start a new game.', { hack: hack.name })
+        // (a hack the randomizer doesn't know – Boundless Black 2, Unbound …: said by its name, before anything about Java)
+        : hackNoUpr ? (solo ? t('new.hackNoRandoSolo', '{hack} can’t be randomized – souldew’s randomizer only knows the original games’ data. You can still play the Nuzlocke without it.', { hack: hack.name })
+          : t('new.hackNoRando', '{hack} can’t be randomized – souldew’s randomizer only knows the original games’ data. You can still play a regular SoulLink.', { hack: hack.name }))
         : inspect.info?.missingTool === 'javaCrash' ? javaCrashText(solo ? t('new.javaCrashSolo', 'You can still play the Nuzlocke without the randomizer.') : t('new.javaCrashLink', 'You can still play a regular SoulLink.'))
         : inspect.info?.missingTool === 'java' ? (solo ? t('new.noJavaSolo', 'Java wasn’t found, so the randomizer can’t run. Install Java (e.g. Temurin 21 from adoptium.net) and restart the app – or play the Nuzlocke without the randomizer.')
           : t('new.noJava', 'Java wasn’t found, so the randomizer can’t run. Install Java (e.g. Temurin 21 from adoptium.net) and restart the app – or play a regular SoulLink.'))
@@ -839,12 +856,21 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         : inspect.info?.reason === 'compressed' ? t('new.ctrCompressed', 'Compressed 3DS files (.zcci, .zcxi) can’t be randomized – add the uncompressed game file (.3ds, .cci or .cxi).')
         : inspect.info?.reason === 'randoCrash' ? (solo ? t('new.randoCrashSolo', 'The randomizer can’t build this game – its data isn’t where the randomizer expects it, as in some ROM hacks and releases. You can still play the Nuzlocke without the randomizer.')
           : t('new.randoCrash', 'The randomizer can’t build this game – its data isn’t where the randomizer expects it, as in some ROM hacks and releases. You can still play a regular SoulLink.'))
+        // (the check itself didn't finish: it may work the next time – "Check again" right under it)
+        : inspect.info?.reason === 'timeout' && !hackNoUpr ? t('new.checkTimeout', 'Checking the game for the randomizer took too long – this computer may just have been busy. Check again; closing other programs helps.')
+        : inspect.info?.reason === 'memory' && !hackNoUpr ? t('new.checkMemory', 'The randomizer ran out of memory while checking the game. Close other programs and check again.')
+        : inspect.info?.reason === 'unreadable' && !hackNoUpr ? (solo ? t('new.unreadableSolo', 'The randomizer can’t read this copy of the game – a release or language it doesn’t know, or a changed or damaged file. You can still play the Nuzlocke without the randomizer.')
+          : t('new.unreadable', 'The randomizer can’t read this copy of the game – a release or language it doesn’t know, or a changed or damaged file. You can still play a regular SoulLink.'))
         : inspect.info?.unsupported || hackNoUpr ? (solo ? t('new.noRandomizerSolo', 'This game can’t be randomized – you can still play the Nuzlocke without the randomizer.')
           : t('new.noRandomizer', 'This game can’t be randomized – you can still play a regular SoulLink.'))
         : t('new.ok', '{n} Pokémon · randomizer supported', { n: inspect.info.pokemonCount })}${inspect && inspect.info && inspect.info.staticsSupported === false ? ` · ${t('new.noStatics', 'gifts & legendaries stay as in the hack')}` : ''}${inspect?.info?.startersSupported === false ? ` · ${t('new.noStarters', 'starters stay as in the hack')}` : ''}</p>
-      ${mate && inspect && html`<p class="small muted">${randomize && canRandomize
-        ? t('new.pairRandom', 'With the randomizer everyone needs {game}. Without it, your partners could also play {mate}.', { game: gameTitle(game), mate: gameTitle(mate) })
-        : html`<span class="chip ok">${t('new.pairChip', 'Both editions')}</span> ${t('new.pairOk', 'Your partners may also play {mate} – in a run without randomizer or ROM hack, both editions work.', { mate: gameTitle(mate) })}`}</p>`}
+      ${(inspect?.info?.reason === 'timeout' || inspect?.info?.reason === 'memory') && !hackNoUpr && html`<div class="row"><button class="btn small" onClick=${() => setRecheck((n) => n + 1)}>
+        <${Icon} name="reset" size=${14} />${t('new.checkAgain', 'Check again')}</button></div>`}
+      ${mate && inspect && html`<p class="small muted">${randomize && canRandomize && seedMode === 'shared'
+        ? t('new.pairSameWorld', 'With the same world for everyone, everyone needs {game} – your partners can’t play {mate}.', { game: gameTitle(game), mate: gameTitle(mate) })
+        : html`<span class="chip ok">${t('new.pairChip', 'Both editions')}</span> ${randomize && canRandomize
+          ? t('new.pairRandom', 'Your partners may also play {mate} – with your randomizer settings, in a world of their own.', { mate: gameTitle(mate) })
+          : t('new.pairOk', 'Your partners may also play {mate} – both editions work.', { mate: gameTitle(mate) })}`}</p>`}
       ${inspect && !inspect.failed && html`<${ShinyOption} support=${inspect.shiny} gen=${inspect.info?.generation} solo=${solo} hack=${!!(patch || hack || customHack)}
         rate=${shinyOk ? rateFits : NORMAL_RATE} trainers=${shinyTrainers} onRate=${setShinyRate} onTrainers=${setShinyTrainers} />`}
     </section>
@@ -865,7 +891,9 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         ${!solo && html`<div class="seg">
           <button class=${seedMode === 'separate' ? 'on' : ''} aria-pressed=${seedMode === 'separate'} onClick=${() => setSeedMode('separate')}>${t('new.ownWorld', 'Each player gets their own world')}</button>
           <button class=${seedMode === 'shared' ? 'on' : ''} aria-pressed=${seedMode === 'shared'} onClick=${() => setSeedMode('shared')}>${count > 2 ? t('new.sameWorldAll', 'Same world for everyone') : t('new.sameWorld', 'Same world for both')}</button>
-        </div>`}
+        </div>
+        <p class="small muted">${seedMode === 'shared' ? t('new.sameWorldHint', 'Everyone gets the very same randomized game – for fair races.')
+          : t('new.ownWorldHint', 'Same settings for everyone, but each player’s randomized game is their own.')}</p>`}
         <details class="group"><summary>${t('new.advanced', 'Advanced settings')}</summary>
           <div class="stack" style="padding:4px 0 6px">
             ${rnd.groups.filter((g) => g.fields.some((f) => f.type !== 'head' && forGen(f, gen))).map((g) => html`<details class="group">
@@ -1005,15 +1033,17 @@ function JoinRun() {
   // a 3DS ROM hack played as it is (Rising Ruby): the players' copies are compared by their contents fingerprint
   const ctrHackRun = !!(pack?.game?.system === '3ds' && pack.game.hackId);
   const otherHackBuild = !!(ctrHackRun && rom && pack.base?.fingerprint && rom.fingerprint && rom.fingerprint !== pack.base.fingerprint);
-  // the other title of the run's pair (SoulSilver for a HeartGold run, shared/pair-titles.mjs): { host, yours } when
-  // that's the game we join with – fine on a plain run, every player catches in their own game
+  // the other title of the run's pair (SoulSilver for a HeartGold run, shared/pair-titles.mjs): { host, yours, randomized }
+  // when that's the game we join with – every player catches in their own game; a randomized run builds ours from our
+  // own edition with the host's settings and our seat's seed (a world of our own)
   const pair = pack && rom ? pairJoin(pack, rom, rootOf) : null;
   const titleOf = (id) => (gameById(id) ? gameTitle(gameById(id)) : id);
   const hostRoot = pack?.game?.id ? rootOf(pack.game.id) : null;
   const mateId = hostRoot ? pairMate(hostRoot) : null;
   // own copies of this game in another release (shown when the run needs the exact one) – and of the pair's other title
+  // (which never fits a ROM hack)
   const ownReleases = pack && needsIdenticalRom(pack) ? (library?.roms || []).filter((r) => !r.hackId && !r.customHack && r.gameId && rootOf(r.gameId) === pack.game?.id) : [];
-  const ownMate = pack && mateId && needsIdenticalRom(pack) && (library?.roms || []).some((r) => !r.hackId && !r.customHack && r.gameId && rootOf(r.gameId) === mateId);
+  const ownMate = pack && mateId && (isHackRun(pack) || (!!pack.randomizer?.enabled && !ownWorldJoin(pack))) && (library?.roms || []).some((r) => !r.hackId && !r.customHack && r.gameId && rootOf(r.gameId) === mateId);
   const patch = pack?.patch ? library?.patches?.find((p) => p.sha1 === pack.patch.sha1) || (baseCrc && library?.patches?.find((p) => p.expectedCrc === baseCrc)) : null;
   // our own intro save for this game (server/lib/introsave.mjs) – nothing of it comes with the invite
   const [intro, forgetIntro] = useIntroSave(rom ? `romId=${encodeURIComponent(rom.id)}${patch ? `&patchId=${encodeURIComponent(patch.id)}` : ''}` : null);
@@ -1052,7 +1082,8 @@ function JoinRun() {
         seeds: pack.randomizer.seeds, sharedSeed: pack.randomizer.sharedSeed, players: withMyName(), name: pack.name, mode: runMode(pack),
         // GB / GBA: every player's game too (a few MB) – a link session (trades, battles) runs every seat here, from
         // byte-identical games (docs/MULTIPLAYER.md); not with the pair's other title, nor DS/3DS (large, no link yet)
-        buildFor: !pair && ['gba', 'gb', 'gbc'].includes(pack.game?.system) && slots.length > 1 ? [mine, ...slots.filter((s) => s !== mine)] : [mine],
+        // (nor from another release of a randomized run: the others' worlds are built from the host's release)
+        buildFor: !pair && !(otherRelease && pack.randomizer?.enabled) && ['gba', 'gb', 'gbc'].includes(pack.game?.system) && slots.length > 1 ? [mine, ...slots.filter((s) => s !== mine)] : [mine],
         // with the pair's other title our run is built for the game we play (live tracking, cover, trophies)
         expectedOutputs: pack.expectedOutputs, rules: pack.rules, gameId: joinGameId(pack, rom, rootOf), hackId: pack.game?.hackId, hackName: pack.game?.hackName || undefined,
         // same file name as the host's ("Robin – Silberne Edition Randomized.gbc", not the raw header title; a hack –
@@ -1064,9 +1095,12 @@ function JoinRun() {
       setMe(mine, pack.id);
       // The shared doc still has the host's name for this seat. Ours goes in as the newest write, so the sync hands
       // it to everyone – right away when the run's doc is open, else once it opens (app.mjs).
+      // With the pair's other title, the game we play goes along: the others' own build of our seat (from their edition)
+      // isn't our game – their spoiler view says so.
       const name = myName.trim();
-      if (name && doc?.runId === pack.id) doc.set(`player:${mine}`, { ...(doc.get(`player:${mine}`) || {}), name });
-      else if (name) try { localStorage.setItem(`sl-joinname-${pack.id}`, JSON.stringify({ slot: mine, name })); } catch {}
+      const game = pair ? pair.yours : null;
+      if ((name || game) && doc?.runId === pack.id) doc.set(`player:${mine}`, { ...(doc.get(`player:${mine}`) || {}), ...(name ? { name } : {}), ...(game ? { game } : {}) });
+      else if (name || game) try { localStorage.setItem(`sl-joinname-${pack.id}`, JSON.stringify({ slot: mine, name, game })); } catch {}
       await reloadStatus();
       await reloadManifest(pack.id);
       toast({ kind: 'ok', title: t('join.ready', 'You’re in!'), text: t('join.readyText', 'Your game is built – have fun.') });
@@ -1121,16 +1155,21 @@ function JoinRun() {
           return html`<button role="radio" aria-checked=${on} class=${on ? 'on' : ''} onClick=${() => setPickedRomId(e.id)}>${titleOf(rootOf(e.gameId))}</button>`;
         })}</div></div>`}
       ${rom ? html`<p class="small"><span class="chip ok">${t('join.found', 'Found in your library')}</span> <span class="mono">${rom.name}</span></p>
-        ${pair && html`<p class="small"><span class="chip ok">${t('join.pairChip', 'Other edition')}</span> ${t('join.pairTitle', 'You play {yours}, the host plays {host} – that’s fine for a run without randomizer or ROM hack: everyone catches in their own game.', { yours: titleOf(pair.yours), host: titleOf(pair.host) })}</p>`}
-        ${otherRelease && !pair && html`<p class="small muted">${t('join.otherRelease', 'Another release than the host’s ({host}) – that’s fine: everyone plays their own copy in this run.', { host: releaseOf(baseCrc) || `CRC32 ${baseCrc}` })}</p>`}
+        ${pair && html`<p class="small"><span class="chip ok">${t('join.pairChip', 'Other edition')}</span> ${pair.randomized
+          ? t('join.pairRando', 'You play {yours} with the host’s randomizer settings – your world is your own.', { yours: titleOf(pair.yours) })
+          : t('join.pairTitle', 'You play {yours}, the host plays {host} – that’s fine: everyone catches in their own game.', { yours: titleOf(pair.yours), host: titleOf(pair.host) })}</p>`}
+        ${otherRelease && !pair && html`<p class="small muted">${pack.randomizer?.enabled
+          ? t('join.otherReleaseRando', 'Another release than the host’s ({host}) – you play it with the host’s randomizer settings, in a world of your own.', { host: releaseOf(baseCrc) || `CRC32 ${baseCrc}` })
+          : t('join.otherRelease', 'Another release than the host’s ({host}) – that’s fine: everyone plays their own copy in this run.', { host: releaseOf(baseCrc) || `CRC32 ${baseCrc}` })}</p>`}
         ${otherHackBuild && html`<p class="warning">${t('join.otherHackBuild', 'Your copy of {hack} isn’t the same build as the host’s – another version of the hack? Everyone needs the same one: ask the host which version they play.', { hack: hackById(pack.game.hackId)?.name || pack.game.hackId })}</p>`}`
         : html`<p class="warning">${ctrHackRun ? t('join.missingHack', 'This run plays {hack}. Add your own copy of it to your library first – the same version as the host’s.', { hack: hackById(pack.game.hackId)?.name || pack.game.hackId })
-          : baseCrc && needsIdenticalRom(pack) ? t('join.missingExact', 'This run is {kind}, so everyone needs exactly the same release: {release}. Add it to your library first.', {
+          : baseCrc && needsIdenticalRom(pack) && !ownWorldJoin(pack) ? t('join.missingExact', 'This run is {kind}, so everyone needs exactly the same release: {release}. Add it to your library first.', {
             kind: pack.patch || pack.game?.hackId || pack.game?.hackName ? t('join.kindPatched', 'a ROM hack') : t('join.kindRandom', 'randomized'), release: releaseOf(baseCrc) || `CRC32 ${baseCrc}` })
             + (ownReleases.length ? ' ' + t('join.youHave', 'You have: {list}.', { list: ownReleases.map((r) => releaseOf(r.crc) || r.name).join(', ') }) : '')
-            + (ownMate ? ' ' + t('join.pairNeedsPlain', 'Your copy of {game} only fits a run without randomizer or ROM hack.', { game: titleOf(mateId) }) : '')
+            + (ownMate ? ' ' + (isHackRun(pack) ? t('join.pairNeedsPlain', 'Your copy of {game} only fits a run without ROM hack.', { game: titleOf(mateId) })
+              : t('join.pairNeedsOwnWorld', 'Your copy of {game} doesn’t fit here: this run gives everyone the very same world.', { game: titleOf(mateId) })) : '')
           : baseCrc && !gameById(pack.game?.id) ? t('join.missing', 'Add your own copy of the base game (CRC32 {crc}) to the library first.', { crc: baseCrc })
-          : mateId && gameById(mateId) && !needsIdenticalRom(pack) ? t('join.missingPair', 'Add your own copy of {game} or {mate} to the library first – both editions work in this run.', { game: titleOf(hostRoot), mate: titleOf(mateId) })
+          : mateId && gameById(mateId) && (!needsIdenticalRom(pack) || ownWorldJoin(pack)) ? t('join.missingPair', 'Add your own copy of {game} or {mate} to the library first – both editions work in this run.', { game: titleOf(hostRoot), mate: titleOf(mateId) })
           : t('join.missingGame', 'Add your own copy of {game} to the library first.', { game: gameById(pack.game?.id) ? gameTitle(gameById(pack.game.id)) : pack.game?.title || pack.game?.code || '?' })}</p>
           <div><button class="btn" onClick=${() => navigate('library')}>${t('nav.library', 'Library')}</button></div>`}
       ${pack.patch && (patch ? html`<p class="small"><span class="chip ok">${t('join.patchFound', 'Patch found')}</span> <span class="mono">${patch.name}</span></p>`
@@ -1141,7 +1180,7 @@ function JoinRun() {
         ${myName.trim() && pack.players?.[mine]?.name !== myName.trim() && html`<p class="small muted">${t('join.asName', 'You’ll play as {name} – that’s the name the others see.', { name: myName.trim() })}</p>`}
         ${taken.includes(mine) && html`<p class="small warning info">${t('join.takenHint', 'The host’s app says {name} is already in the run. Only pick it if that’s you on another computer.', { name: pack.players?.[mine]?.name || mine.toUpperCase() })}</p>`}`}
       ${shinyNote(pack) && html`<p class="small muted">${t('join.shiny', 'This run changes shinies ({what}) – your game gets the same.', { what: shinyNote(pack) })}</p>`}
-      ${pack.game?.system === '3ds' && pack.randomizer?.enabled && html`<p class="small muted">${t('join.ctrNote', 'A randomized 3DS run: your game is rebuilt from your own decrypted copy – a few GB and a few minutes. Afterwards souldew checks that it matches the host’s byte for byte.')}</p>`}
+      ${pack.game?.system === '3ds' && pack.randomizer?.enabled && html`<p class="small muted">${pair ? t('join.ctrNotePair', 'A randomized 3DS run: your game is rebuilt from your own decrypted copy – a few GB and a few minutes.') : t('join.ctrNote', 'A randomized 3DS run: your game is rebuilt from your own decrypted copy – a few GB and a few minutes. Afterwards souldew checks that it matches the host’s byte for byte.')}</p>`}
       <${IntroSaveOption} intro=${intro} forget=${forgetIntro} on=${fromIntro} onChange=${setFromIntro} disabled=${busy} />
       <div><button class="btn primary big" disabled=${busy || !rom || (pack.patch && !patch)} onClick=${build}>${busy ? t('new.building', 'Building …') : t('join.build', 'Build my game & join')}</button></div>
       ${busy && html`<${BuildProgress} state=${progress} name=${(s) => pack.players?.[s]?.name || s?.toUpperCase() || ''} />`}
