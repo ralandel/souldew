@@ -219,11 +219,15 @@ test('folded strip: one letter per partner, two where names share their first le
 
 test('the partners\' video stays at the picture\'s own size (no extra upload from the sharp scaling); one group look', () => {
   const read = (p) => readFileSync(new URL(`../web/${p}`, import.meta.url), 'utf8');
-  for (const f of ['lib/nativeplayer.mjs', 'lib/ctrplayer.mjs']) {
+  // (the 3DS player draws its own stream canvas at the stream's rate and lets it go when nobody watches – T93)
+  for (const [f, streams, size] of [
+    ['lib/nativeplayer.mjs', /streamOut = streamCanvas\.captureStream\(fps\);/, /const w = pic\.w \|\| canvas\.width;/],
+    ['lib/ctrplayer.mjs', /c\.canvas\.captureStream\(/, /const w0 = pic\.w \|\| canvas\.width;/],
+  ]) {
     const src = read(f);
-    assert.match(src, /return streamCanvas\.captureStream\(fps\);/, `${f} streams the small canvas`);
+    assert.match(src, streams, `${f} streams the small canvas`);
     assert.doesNotMatch(src, /canvas\.captureStream\(fps\) :/, `${f} no longer streams the drawing buffer`);
-    assert.match(src, /const w = pic\.w \|\| canvas\.width;/);
+    assert.match(src, size);
   }
   const dock = read('views/playdock.mjs');
   assert.match(read('lib/playlayout.mjs'), /export function initials\(names\)/);

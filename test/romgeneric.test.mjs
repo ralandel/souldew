@@ -728,7 +728,7 @@ test('run: the caps read from the ROM are filed with the run; the cap shows with
   assert.equal(R.feedList(doc).filter((f) => f.type === 'badge').length, 0);
   const cap = R.levelCap(doc, manifest, 'p1');
   assert.equal(cap.cap, 24);
-  assert.equal(cap.rom, true);
+  assert.equal(cap.source, 'rom');
   assert.match(cap.boss.name, /Lt\. Surge/);
   // a badge won now is news
   R.applySnapshot(doc, manifest, 3, 'p1', { source: 'live', party: [mon], badges: 3, romCaps });

@@ -22,6 +22,7 @@
 // gives `why` and the rule shows as unavailable for that game. Ruby/Sapphire, Emerald and FireRed/LeafGreen compile
 // these functions to the same instructions (pokeruby, pokeemerald, pokefirered).
 
+import { tightCap } from '../modes.mjs';
 import { romCapFor } from '../routes.mjs';
 
 const u16 = (b, o) => b[o] | (b[o + 1] << 8);
@@ -185,7 +186,7 @@ const NO_BADGES = /^(ruby|sapphire)_(?!us)/;
  * cap a level to hold at (HARDCAP_FREEZE while the game's cap isn't known for this moment of it – never more than
  * allowed), null to let the game be, undefined to send nothing (the game can't hold one: `why` says why).
  */
-export function hardCapWant({ on, held, read, rom = null }) {
+export function hardCapWant({ on, held, read, rom = null, tight = false }) {
   if (!on) return { cap: null, why: null };
   if (rom) return { cap: null, why: rom }; // (hardCapRomWhy: a hack – never held, the game's own checks)
   if (!held) return { cap: undefined, why: 'browser' };
@@ -199,6 +200,7 @@ export function hardCapWant({ on, held, read, rom = null }) {
     // (badges not readable right now – a team of traded Pokémon only: the cap held in this moment stays, else none yet)
     return held.cap > HARDCAP_FREEZE ? { cap: held.cap, why: null } : { cap: HARDCAP_FREEZE, why: 'reading' };
   }
-  const cap = romCapFor(read.romCaps, read.badges)?.cap; // (the cap the run strip shows – web/lib/run.mjs levelCap)
+  // (the cap the run strip shows – web/lib/run.mjs levelCap; Tight caps: 5 lower, shared/modes.mjs)
+  const cap = tightCap(romCapFor(read.romCaps, read.badges)?.cap, { tightCaps: !!tight });
   return validCap(cap) ? { cap, why: null } : { cap: null, why: 'noCaps' };
 }

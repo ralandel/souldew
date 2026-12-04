@@ -227,10 +227,19 @@ function drawFrame() {
 }
 
 // The partners' video (captureStream) at the picture's own size, as before the sharp scaling: the bigger drawing buffer
-// would only cost upload and encoder time. Drawn only while someone watches.
+// would only cost upload and encoder time. Drawn only while someone watches: once lib/sync.mjs stopped the track (nobody
+// watched for a while) the canvas goes too – until 3.1 it was drawn every frame for the rest of the session (T93).
 let streamCanvas = null;
+let streamOut = null; // the MediaStream handed out
 function streamFrame() {
   if (!streamCanvas) return;
+  const tracks = streamOut?.getVideoTracks() || [];
+  if (streamOut && (!tracks.length || tracks.every((tr) => tr.readyState === 'ended'))) {
+    streamCanvas.width = streamCanvas.height = 0;
+    streamCanvas = streamOut = null;
+    return;
+  }
+  if (tracks.length && !tracks.some((tr) => tr.enabled)) return; // (switched off: nobody sees it right now)
   const w = pic.w || canvas.width;
   const h = pic.h || canvas.height;
   if (streamCanvas.width !== w || streamCanvas.height !== h) {
@@ -1084,9 +1093,12 @@ window.__emu = {
   captureStream(fps = 15) {
     try {
       if (!st.ready || !canvas.captureStream) return null;
+      streamOut?.getTracks().forEach((tr) => tr.stop()); // (one video at a time: asked again only after it ended)
+      streamOut = null;
       streamCanvas ||= document.createElement('canvas');
       streamFrame();
-      return streamCanvas.captureStream(fps);
+      streamOut = streamCanvas.captureStream(fps);
+      return streamOut;
     } catch {
       return null;
     }

@@ -54,7 +54,7 @@ function applyRomData(src, j) {
   // read at all: web/views/play.mjs, ticket #52)
   Object.assign(ROMLOC, {
     data: j?.data || null, species: j?.species || null, wram: j?.wram || null, gbMaps: j?.gbMaps || null, pending: false,
-    own: { items: j?.items || null, moves: j?.moves || null, types: j?.types || null, caps: j?.caps || null, capsWhy: j?.capsWhy || null, header: j?.header || null, vanilla: j ? (j.failed ? j.vanilla === true : j.vanilla !== false) : null, layout3: j?.layout3 || null, failed: j?.failed || null },
+    own: { items: j?.items || null, moves: j?.moves || null, types: j?.types || null, caps: j?.caps || null, capsWhy: j?.capsWhy || null, header: j?.header || null, vanilla: j ? (j.failed ? j.vanilla === true : j.vanilla !== false) : null, layout3: j?.layout3 || null, failed: j?.failed || null, bosses: j?.bosses || null },
   });
   setRomPlaces(ROMLOC.data); // catches made now are named like the sign names their place
   setRomSpecies(ROMLOC.species); // a ROM hack's own Pokémon get the game's names

@@ -49,15 +49,17 @@ test('X/Y, Omega Ruby/Alpha Sapphire: the gym aces by badges, then the Elite Fou
   assert.equal(c.cap, 34);
   assert.equal(c.vanilla, true);
   assert.match(c.boss.name, /Ramos/);
-  assert.equal(c.levelsChanged, undefined);
+  assert.equal(c.source, 'table');
   assert.equal(levelCapOf(run('pokemon-omega-ruby'), { levelCaps: 'warn' }, {}, 0).cap, 14);
 });
 
 test('Sun/Moon, Ultra Sun/Ultra Moon: the trials passed pick the next totem or kahuna', () => {
-  assert.deepEqual(vanillaCapFor('sm', 0), { cap: 12, boss: { key: 'trial1', name: 'Ilima' } });
-  assert.deepEqual(vanillaCapFor('sm', 10), { cap: 45, boss: { key: 'trial11', name: 'Vast Poni Canyon' } });
+  // Ilima's entry is his trial's totem (T95), a kahuna's is a grand trial, Ultra Sun/Ultra Moon's Mina a captain's trial
+  assert.deepEqual(vanillaCapFor('sm', 0), { cap: 12, boss: { key: 'trial1', name: 'Ilima', trial: 'totem' } });
+  assert.deepEqual(vanillaCapFor('sm', 1), { cap: 15, boss: { key: 'trial2', name: 'Hala', trial: 'grand' } });
+  assert.deepEqual(vanillaCapFor('sm', 10), { cap: 45, boss: { key: 'trial11', name: 'Vast Poni Canyon', trial: 'totem' } });
   assert.deepEqual(vanillaCapFor('sm', 11), { cap: 55, boss: { key: 'elite four', name: 'Elite Four' } });
-  assert.deepEqual(vanillaCapFor('usum', 10), { cap: 55, boss: { key: 'trial11', name: 'Mina' } });
+  assert.deepEqual(vanillaCapFor('usum', 10), { cap: 55, boss: { key: 'trial11', name: 'Mina', trial: 'trial' } });
   assert.deepEqual(vanillaCapFor('usum', 12), { cap: 57, boss: { key: 'elite four', name: 'Elite Four' } });
   // Steelium Z (Molayne) and Sun/Moon's Fairium Z (Mina's gift) are no trial
   assert.equal(trialsPassed('sm', [807, 813, 817, 824]), 2);
@@ -70,8 +72,10 @@ test('Sun/Moon, Ultra Sun/Ultra Moon: the trials passed pick the next totem or k
   assert.deepEqual(R.levelCap(d, M, 'p1'), { cap: null, boss: null });
   assert.equal(levelCapOf(M, { levelCaps: 'warn' }, { 'live:p1': { v: { badges: 0 } } }, 0, 'p1'), null);
   d.set('live:p1', { badges: 0, trials: 2, at: Date.now() });
-  assert.deepEqual(R.levelCap(d, M, 'p1'), { cap: 20, boss: { key: 'trial3', name: 'Lana' }, vanilla: true });
-  assert.deepEqual(levelCapOf(M, { levelCaps: 'warn' }, { 'live:p1': { v: { trials: 2 } } }, 0, 'p1'), { cap: 20, boss: { key: 'trial3', name: 'Lana' } });
+  assert.deepEqual(R.levelCap(d, M, 'p1'), { cap: 20, boss: { key: 'trial3', name: 'Trial: Lana', trial: 'totem' }, source: 'table', vanilla: true });
+  assert.deepEqual(levelCapOf(M, { levelCaps: 'warn' }, { 'live:p1': { v: { trials: 2 } } }, 0, 'p1'), { cap: 20, boss: { key: 'trial3', name: 'Trial: Lana' } });
+  d.set('live:p1', { badges: 0, trials: 1, at: Date.now() });
+  assert.equal(R.levelCap(d, M, 'p1').boss.name, 'Grand trial: Hala');
 });
 
 test('the trials go into the run with each snapshot and stay while one comes without them (a battle)', () => {
@@ -85,13 +89,35 @@ test('the trials go into the run with each snapshot and stay while one comes wit
   assert.equal(R.levelCap(d, M, 'p1').cap, 16);
 });
 
-test('a randomizer that changed the bosses’ levels: the unmodified game’s cap, marked as such', () => {
+test('a randomizer that changed the bosses’ levels (T94): the unmodified game’s cap changed by its level change, marked as estimated', () => {
   const d = doc();
   d.set('live:p1', { badges: 1, at: Date.now() });
-  const rnd = (values) => ({ ...run('pokemon-x'), randomizer: { enabled: true, values } });
-  assert.equal(R.levelCap(d, rnd({ trainersLevelModified: true, trainersLevelModifier: 20 }), 'p1').levelsChanged, true);
-  assert.equal(R.levelCap(d, rnd({ trainersLevelModified: true, trainersLevelModifier: 0 }), 'p1').levelsChanged, undefined);
-  assert.equal(R.levelCap(d, rnd({ trainersLevelModified: false, trainersLevelModifier: 20 }), 'p1').levelsChanged, undefined);
+  const rnd = (id, values) => ({ ...run(id), randomizer: { enabled: true, values } });
+  // X: Grant's 25, +20 % → 30 – in the app and the stream API alike, Tight caps on top
+  const x20 = rnd('pokemon-x', { trainersLevelModified: true, trainersLevelModifier: 20 });
+  assert.deepEqual(R.levelCap(d, x20, 'p1'), { cap: 30, boss: { key: 'gym2', badge: 1, leader: 'Grant', name: 'Grant (gym 2)' }, source: 'scaled', pct: 20, vanilla: true });
+  assert.deepEqual(levelCapOf(x20, { levelCaps: 'warn' }, {}, 1, 'p1'), { cap: 30, boss: { key: 'gym2', name: 'Grant (gym 2)' }, estimated: true, levelChange: 20 });
+  d.set('rules', { levelCaps: 'warn', tightCaps: true });
+  assert.deepEqual([R.levelCap(d, x20, 'p1').cap, R.levelCap(d, x20, 'p1').base], [25, 30]);
+  assert.deepEqual(levelCapOf(x20, { levelCaps: 'warn', tightCaps: true }, {}, 1, 'p1'), { cap: 25, base: 30, tight: 5, boss: { key: 'gym2', name: 'Grant (gym 2)' }, estimated: true, levelChange: 20 });
+  d.set('rules', { levelCaps: 'warn' });
+  // switched off or 0: the unmodified game's – exact then
+  assert.deepEqual(R.levelCap(d, rnd('pokemon-x', { trainersLevelModified: true, trainersLevelModifier: 0 }), 'p1').cap, 25);
+  assert.equal(R.levelCap(d, rnd('pokemon-x', { trainersLevelModified: false, trainersLevelModifier: 20 }), 'p1').source, 'table');
+  // Ultra Moon: a totem's battle goes by the totem level change, a kahuna's grand trial and Mina's trial by the trainers'
+  const um = rnd('pokemon-ultra-moon', { trainersLevelModified: true, trainersLevelModifier: 10, totemLevelsModified: true, totemLevelModifier: 30 });
+  const at = (trials) => {
+    d.set('live:p1', { badges: 0, trials, at: Date.now() });
+    return R.levelCap(d, um, 'p1');
+  };
+  assert.deepEqual([at(0).cap, at(0).pct], [16, 30], 'Totem Gumshoos 12 × 1.3 = 15.6 → 16');
+  assert.deepEqual([at(1).cap, at(1).pct], [18, 10], 'Hala 16 × 1.1 = 17.6 → 18');
+  assert.deepEqual([at(10).cap, at(10).pct], [61, 10], 'Mina 55 × 1.1 = 60.5 → 61');
+  assert.deepEqual([at(12).cap, at(12).pct], [63, 10], 'Elite Four 57 × 1.1 = 62.7 → 63');
+  // only the totems changed: the kahunas stay exact
+  const totemsOnly = rnd('pokemon-ultra-moon', { totemLevelsModified: true, totemLevelModifier: -10 });
+  d.set('live:p1', { badges: 0, trials: 1, at: Date.now() });
+  assert.equal(R.levelCap(d, totemsOnly, 'p1').source, 'table');
   assert.equal(R.levelsChanged({ randomizer: { enabled: true, values: { totemLevelsModified: true, totemLevelModifier: -10 } } }), true);
   assert.equal(R.levelsChanged({ randomizer: { enabled: false, values: { trainersLevelModified: true, trainersLevelModifier: 20 } } }), false);
 });

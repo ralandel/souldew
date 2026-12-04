@@ -191,8 +191,8 @@ export function levelCapFor(badgeCount, defeated = {}, vanilla = false) {
 
 /**
  * Vanilla level caps for games without a curated route list: ace level of the n-th gym leader, then the
- * champion (Gen 2: Kanto leaders, Blue, Red). Index = badges owned. Trainer levels of randomizer setups with
- * "level boost" are higher – these are the unmodified games.
+ * champion (Gen 2: Kanto leaders, Blue, Red). Index = badges owned. These are the unmodified games – a randomizer's
+ * trainer level change is applied on top by shared/caps.mjs (and in a randomized Gen 5 game the caps read from it win).
  */
 const GYM_CAPS = {
   rb: { caps: [14, 21, 24, 29, 43, 43, 47, 50], after: [{ name: 'Champion', cap: 65 }] },
@@ -211,14 +211,19 @@ const GYM_CAPS = {
   // Gen 7 has no badges: the island challenge's trials and grand trials in story order (Bulbapedia: the totem's or the
   // kahuna's ace), counted by the trial Z-Crystals in the bag (TRIAL_CRYSTALS) – index = trials passed. Sun/Moon: Hapu's
   // grand trial comes before Vast Poni Canyon's Totem Kommo-o; Ultra Sun/Ultra Moon: Kommo-o, Mina's trial, then Hapu.
+  // `kinds`: a totem's battle (the randomizer's totem level change applies – UPR ZX randomizeTotemPokemon, its allies
+  // too), a kahuna's grand trial or Mina's trial (trainer battles: the trainer level change). Ilima's entry is his
+  // trial's totem in Verdant Cavern, not the battle against Ilima in Hau'oli City before it (T95).
   sm: {
     trials: true, caps: [12, 15, 20, 22, 24, 27, 29, 33, 39, 48, 45],
     leaders: ['Ilima', 'Hala', 'Lana', 'Kiawe', 'Mallow', 'Olivia', 'Sophocles', 'Acerola', 'Nanu', 'Hapu', 'Vast Poni Canyon'],
+    kinds: ['totem', 'grand', 'totem', 'totem', 'totem', 'grand', 'totem', 'totem', 'grand', 'grand', 'totem'],
     after: [{ name: 'Elite Four', cap: 55 }],
   },
   usum: {
     trials: true, caps: [12, 16, 20, 22, 24, 28, 33, 35, 44, 49, 55, 54],
     leaders: ['Ilima', 'Hala', 'Lana', 'Kiawe', 'Mallow', 'Olivia', 'Sophocles', 'Acerola', 'Nanu', 'Vast Poni Canyon', 'Mina', 'Hapu'],
+    kinds: ['totem', 'grand', 'totem', 'totem', 'totem', 'grand', 'totem', 'totem', 'grand', 'totem', 'trial', 'grand'],
     after: [{ name: 'Elite Four', cap: 57 }],
   },
 };
@@ -257,14 +262,14 @@ export function gymCapsFamily(gameId = '') {
 
 /**
  * { cap, boss: { key, badge?, leader?, name? } } for a vanilla game by badge count (Gen 7: trials passed – the boss
- * then is { key: 'trial<n>', name }, no badge), or null when unknown.
+ * then is { key: 'trial<n>', name, trial: 'totem' | 'grand' | 'trial' }, no badge), or null when unknown.
  */
 export function vanillaCapFor(family, badgeCount) {
   const f = GYM_CAPS[family];
   if (!f || badgeCount === undefined || badgeCount === null) return null;
   if (badgeCount < f.caps.length) {
     const leader = f.leaders?.[badgeCount];
-    if (f.trials) return { cap: f.caps[badgeCount], boss: { key: `trial${badgeCount + 1}`, name: leader } };
+    if (f.trials) return { cap: f.caps[badgeCount], boss: { key: `trial${badgeCount + 1}`, name: leader, trial: f.kinds?.[badgeCount] || 'trial' } };
     return { cap: f.caps[badgeCount], boss: { key: `gym${badgeCount + 1}`, badge: badgeCount, ...(leader ? { leader } : {}) } };
   }
   for (const a of f.after) if (!a.below || badgeCount < a.below) return { cap: a.cap, boss: { key: a.name.toLowerCase(), name: a.name } };

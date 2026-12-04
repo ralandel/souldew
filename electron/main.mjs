@@ -174,7 +174,7 @@ async function boot() {
   // this computer that talks HTTP to 127.0.0.1 can't learn it
   const rendererSecret = randomBytes(32).toString('base64url');
   // deferAccount: the saved sign-in (and with it the keychain) only once the window is open – never on the way to it
-  const accountHelpers = { secureStore, openExternal: openSignIn, focus: focusWindow, packaged: app.isPackaged, rendererSecret, deferAccount: true };
+  const accountHelpers = { secureStore, openExternal: openSignIn, focus: focusWindow, packaged: app.isPackaged, rendererSecret, deferAccount: true, discord: true };
   // (development only: SOULDEW_PORT runs a second copy beside the installed app without taking its port – and with it
   // the origin its page storage belongs to)
   const port = (!app.isPackaged && Number(process.env.SOULDEW_PORT)) || EDITION.port;
@@ -823,13 +823,17 @@ app.on('second-instance', () => {
 app.on('window-all-closed', () => app.quit());
 
 // Quitting with a game running: the anonymous "playing now" count (server/lib/presence.mjs) hears "stopped" first –
-// at most 1.5 s, offline it gives up silently. Called off ("keep playing"): the next quit tells it again.
+// at most 1.5 s, offline it gives up silently – and Discord stops showing "Playing souldew" (server/lib/discordactivity.mjs,
+// at most 0.8 s; Discord would clear it anyway when the socket closes). Called off ("keep playing"): the next quit tells it again.
 let presenceStopped = false;
 app.on('before-quit', (e) => {
   if (presenceStopped || !serverUrl) return; // (no server, no game)
   presenceStopped = true;
   e.preventDefault();
-  import('../server/lib/presence.mjs').then((m) => m.stopPresence(1500)).catch(() => {}).finally(() => app.quit());
+  Promise.all([
+    import('../server/lib/presence.mjs').then((m) => m.stopPresence(1500)).catch(() => {}),
+    import('../server/lib/discordactivity.mjs').then((m) => m.stopDiscordActivity(800)).catch(() => {}),
+  ]).finally(() => app.quit());
 });
 app.on('sls-quit-cancelled', () => {
   presenceStopped = false;

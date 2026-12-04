@@ -10,6 +10,7 @@ import { RULE_PRESETS, presetOf } from '../lib/run.mjs';
 import { LIVES_DEFAULT, LIVES_MIN, LIVES_MAX, clampLives } from '/shared/lives.mjs';
 import { CHEAT_GROUPS, cheatGroups, cheatSetOf } from '/shared/rules.mjs';
 import { ClockRule } from './clockmenu.mjs';
+import { modeNames } from './modes.mjs';
 
 const presets = () => [
   ['classic', t('nzr.classic', 'Classic'), t('nzr.classicText', 'The two core rules – only the first Pokémon of each area, fainted means dead – plus the dupes clause (an evolution line you already caught doesn’t count, keep looking) and the shiny clause (a shiny is a free catch). A blackout ends the run.')],
@@ -278,10 +279,22 @@ export function LivesRule({ value, pool, players = 1, onChange, variant = 'board
   if (variant === 'wizard') {
     return html`<div class="stack-s"><b class="small">${t('lives.title', 'Lives')}</b>${control}${value > 0 && html`<span class="tiny faint">${hint}</span>`}</div>`;
   }
-  const pools = left ? Object.entries(left.pools) : [];
   return html`<div class="stack-s">
     <p class="small muted">${value > 0 ? hint : t('lives.hintOff', 'An extra rule: a number of lives for the run – every death costs one, and the run is over once they are gone.')}</p>
     ${control}
+    <${LivesLeft} left=${left} names=${names} ended=${ended} />
+  </div>`;
+}
+
+/**
+ * How many lives are left (run.mjs lives() – `left`, with the players' `names`) and, while the run has no end
+ * (`ended`), that a pool the deaths so far already use up lets the run go on until the next death – changing the rule
+ * never ends a run by itself (run.mjs settleLives). The board's Lives rule (also in its "Challenge modes").
+ */
+export function LivesLeft({ left = null, names = {}, ended = false }) {
+  const pools = left ? Object.entries(left.pools) : [];
+  if (!pools.length) return null;
+  return html`<div class="stack-s">
     ${pools.length > 0 && html`<p class="small lives-left">${pools.map(([id, p], i) => html`${i ? ' · ' : ''}<span class=${`fact ${p.low || p.out ? 'low' : ''}`}>${id === 'all'
       ? t('lives.leftOf', '{left} of {total} left', { left: p.left, total: left.total })
       : t('lives.leftOfNamed', '{name}: {left} of {total} left', { name: names[id] || id.toUpperCase(), left: p.left, total: left.total })}</span>`)}</p>`}
@@ -452,6 +465,7 @@ export function RulesSummary({ rules: r, players: n = 2 }) {
       : cheatGroups(r).map(cheatGroupLabel).join(', ')],
     [t('rules.sumSaveImports', 'Importing a save file'), r.saveImports ? t('rules.sumAllowed', 'Allowed') : t('rules.off', 'Off')],
     [t('lives.title', 'Lives'), lives],
+    [t('modes.title', 'Challenge modes'), modeNames(r, 'soullink').join(', ') || t('rules.off', 'Off')],
     [t('rules.sumTypeHelp', 'Type matchup help'), on(r.typeHelp !== false)],
     [t('rules.sumBalls', 'Nothing counts before the first Poké Balls'), on(!!r.startAtBalls)],
   ];

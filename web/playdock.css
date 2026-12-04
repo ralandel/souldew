@@ -129,7 +129,7 @@ html.platform-linux .frame.rail-folded.app-native .rail-open ~ .main .session.fu
 .session-stage { position: relative; }
 .attn { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 9; width: min(520px, calc(100% - 24px)); box-sizing: border-box; overflow: hidden;
   display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: color-mix(in srgb, var(--sk-field, #141318) 94%, transparent);
-  border: 1px solid var(--edge-hi); border-left: 3px solid var(--cir); box-shadow: 0 18px 44px #000c; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--edge-hi); border-left: 3px solid var(--cir); box-shadow: 0 18px 44px #000c;
   animation: attn-in .28s cubic-bezier(.2, .8, .2, 1); }
 .attn.catch { border-left-color: var(--tri); }
 .attn.cap { border-left-color: var(--warn); }

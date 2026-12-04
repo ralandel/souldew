@@ -7,10 +7,11 @@ import { Icon } from '../lib/icons.mjs';
 import { t, currentLang } from '../lib/i18n.mjs';
 import { speciesName, speciesFormName, typeLabel, moveName, romTypesNow, pokeapi } from '../lib/data.mjs';
 import {
-  party as partyAreas, live, pairState, encounter, levelCap, rules as getRules, dupeOf, players as getPlayers,
-  areaName, causeText, slotsOf, othersOf, openAreas, isNuzlocke, isTogether, pairTypeClash, typeHelpOn, progression, lives as getLives, livesFor,
+  party as partyAreas, live, pairState, encounter, levelCap, capEstimateText, rules as getRules, dupeOf, players as getPlayers,
+  areaName, causeText, slotsOf, othersOf, openAreas, isNuzlocke, isTogether, pairTypeClash, typeHelpOn, progression, lives as getLives, livesFor, modeStateOf,
 } from '../lib/run.mjs';
 import { statusOf, statusLabel, shownLevel } from './party.mjs';
+import { ModeMarks, modeMarkLabel, marksOfState, runStripModes } from './modes.mjs';
 import { effectiveness, defenseChart, moveInfo, matchup } from '/shared/typechart.mjs';
 import { catchRow, chanceText, holdFoeStatus } from '/shared/catchrate.mjs';
 import { isLegendary } from '/shared/legendaries.mjs';
@@ -74,10 +75,15 @@ export function RunStrip({ mine, onRules }) {
   const r = getRules(doc, manifest);
   const names = getPlayers(doc, manifest);
   const solo = isNuzlocke(manifest);
-  const { cap, boss, vanilla, levelsChanged } = r.levelCaps ? levelCap(doc, manifest, me) : {};
+  const { cap, boss, vanilla, source, pct } = r.levelCaps ? levelCap(doc, manifest, me) : {};
+  // worked out from the unmodified game with the randomizer's level change (shared/caps.mjs) – said in so many words, not
+  // only on hover (#25: a HeartGold rando's "13" was the unmodified game's, Falkner's team was at 19)
+  const estimated = source === 'scaled' ? capEstimateText(pct) : null;
   const top = Math.max(0, ...(mine || []).filter((m) => !m.isEgg).map((m) => m.level || 0));
   const state = !cap || !top ? 'ok' : top > cap ? 'over' : top >= cap - 2 ? 'near' : 'ok';
   const blocked = blockedTypes(doc, runData, me, manifest);
+  // the challenge modes (views/modes.mjs): the roulette's pick, the bomb's carrier, the drawn type, boss sudden death
+  const modeChips = runStripModes(doc, manifest, me);
   // the hard level cap is on, but this game can't hold it: why, in one quiet line
   const hardOff = hardCapOn(r) ? hardCapWhy(doc.get(`hardcap:${me}`, null)?.why) : null;
   const open = solo ? openAreas(doc, manifest, me).length : null;
@@ -88,25 +94,27 @@ export function RunStrip({ mine, onRules }) {
     : t('session.livesShared', 'shared life left|shared lives left', { count: lv?.left });
   return html`<section class="run-strip">
     <div class="rs-row">
-      ${cap ? html`<div class=${`cap ${state}`} title=${vanilla ? (levelsChanged ? t('cap.levelsChangedHint', 'Ace level of the next boss in the unmodified game – this run’s randomizer changed the trainers’ levels') : t('cap.vanillaHint', 'Ace level of the next boss in the unmodified game')) : ''}>
-        <span class="cap-k">${t('cap.title', 'Level cap')}</span><b class="num">${cap}</b>
+      ${cap ? html`<div class=${`cap ${state}`} title=${estimated || (vanilla ? t('cap.vanillaHint', 'Ace level of the next boss in the unmodified game') : '')}>
+        <span class="cap-k">${t('cap.title', 'Level cap')}</span>${estimated && html`<span class="cap-est" aria-label=${t('cap.estimatedShort', 'estimated')}>≈</span>`}<b class="num">${cap}</b>
         ${boss?.name && html`<span class="cap-boss">${boss.name}</span>`}
         ${top > 0 && html`<span class="cap-top">${t('cap.yourTop', 'yours: Lv {lv}', { lv: top })}</span>`}
       </div>` : !r.levelCaps ? html`<div class="cap"><span class="cap-k">${t('cap.off', 'No level caps')}</span></div>`
         : html`<span class="grow"></span>`}
       ${onRules && html`<button class="btn small ghost rs-rules" onClick=${onRules} title=${t('session.rulesHint', 'Change the run rules without leaving the game')}><${Icon} name="scroll" size=${14} />${t('session.rules', 'Rules')}</button>`}
     </div>
+    ${estimated && html`<p class="tiny muted rs-est">${estimated}</p>`}
     ${hardOff && html`<p class="tiny muted rs-hard">${hardOff}</p>`}
     ${state === 'near' && top === cap && heldCap(doc, me) === cap ? html`<p class="rs-warn held">${t('cap.atHeld', 'At the cap – EXP is held until {boss}.', { boss: boss?.name || t('cap.nextBoss', 'the next boss') })}</p>`
       : state === 'near' && html`<p class="rs-warn near">${top === cap ? t('cap.at', 'At the cap – don’t level further before {boss}.', { boss: boss?.name || '' }) : t('cap.near', 'Close to the cap: {n} level left.|Close to the cap: {n} levels left.', { n: cap - top, count: cap - top })}</p>`}
     ${state === 'over' && html`<p class="rs-warn over">${t('cap.over', 'Over the cap! Level {lv} > {cap} – box or swap before the next boss.', { lv: top, cap })}</p>`}
-    ${(solo || lv) && html`<div class="rs-chips">
+    ${(solo || lv || modeChips.length > 0) && html`<div class="rs-chips">
       ${solo && html`<span class="rs-chip open" title=${t('session.openHint', 'Areas without an encounter yet')}><b class="num">${open}</b> ${t('session.openAreas', 'open area|open areas', { count: open })}</span>`}
       ${lv && html`<span class=${`rs-chip lives ${lv.low ? 'low' : ''}`} title=${t('session.livesHint', '{left} of {total} lives left – every death costs one.', { left: lv.left, total: rule.total })}>
         <${Icon} name="heart" size=${10} /><b class="num">${lv.left}</b> ${livesLabel}</span>`}
       ${r.noBattleItems && html`<span class="rs-chip honour" title=${t('nz.honourHint', 'The app can’t check this – it only reminds you. Keep it yourself.')}>${t('session.noItems', 'No bag items in battle')}</span>`}
       ${r.setMode && html`<span class="rs-chip honour" title=${t('nz.honourHint', 'The app can’t check this – it only reminds you. Keep it yourself.')}>${t('session.setMode', 'Set mode')}</span>`}
       ${r.centerLimit > 0 && html`<${CenterCounter} limit=${r.centerLimit} />`}
+      ${modeChips}
     </div>`}
     ${blocked.length > 0 && html`<div class="rs-types">
       <span class="rs-k">${r.typeClause === 'global' ? slotsOf(manifest).length > 2 ? t('rules.takenAll', 'Type taken (all teams)') : t('rules.takenBoth', 'Type taken (both teams)') : solo ? t('rules.takenSolo', 'Type taken') : t('rules.takenMine', 'Type taken (your team)')}</span>
@@ -150,14 +158,14 @@ function CenterCounter({ limit }) {
 // (a missed encounter may know the Pokémon that got away – it is no team member: shown as "missed")
 const caughtSpecies = (enc) => (enc?.outcome === 'caught' ? enc.species : null);
 
-function PairMon({ mon, enc, dead, gen, side, held }) {
+function PairMon({ mon, enc, dead, gen, side, held, marks = [] }) {
   const species = mon?.species || caughtSpecies(enc);
   if (!species) return html`<div class=${`pm empty ${side}`}><span>${enc?.outcome === 'missed' ? t('routes.failed', 'missed') : t('pairs.open', 'open')}</span></div>`;
   const boxed = !mon;
   const lv = shownLevel(mon?.level) || shownLevel(enc?.level);
   const st = !dead && mon ? statusOf(mon) : '';
-  return html`<div class=${`pm ${side} ${dead ? 'dead' : ''} ${boxed ? 'boxed' : ''} ${st === 'fnt' ? 'fainted' : st ? 'has-st' : ''}`}>
-    <${Sprite} id=${species} shiny=${mon?.shiny || enc?.shiny} size=${32} gen=${gen} />
+  return html`<div class=${`pm ${side} ${dead ? 'dead' : ''} ${boxed ? 'boxed' : ''} ${st === 'fnt' ? 'fainted' : st ? 'has-st' : ''} ${marks.includes('roulette') ? 'mm-chosen' : ''}`}>
+    <span class="mm-marks"><${Sprite} id=${species} shiny=${mon?.shiny || enc?.shiny} size=${32} gen=${gen} />${!dead && html`<${ModeMarks} kinds=${marks} size=${12} />`}</span>
     <div class="pm-body">
       <span class="pm-name" title=${mon?.nick || enc?.nickname || speciesName(species)}>${mon?.nick || enc?.nickname || speciesName(species)}</span>
       <div class="pm-row">
@@ -217,6 +225,7 @@ export function LinkedPairs({ mine, gen, compact }) {
   const loose = (mine || []).filter((m) => !m.isEgg && m.species && !tracked.has(m.key));
   const pair = slots.length === 2;
   const held = Object.fromEntries(slots.map((s) => [s, heldCap(doc, s)]));
+  const marksAt = marksOfState(modeStateOf(doc, manifest));
   return html`<section class=${`pairs ${compact ? 'compact' : ''} ${pair ? '' : `group n${slots.length}`}`} aria-label=${pair ? t('pairs.title', 'Linked Pokémon') : t('pairs.titleGroup', 'Linked groups')}>
     ${pair
       ? html`<div class="pairs-head"><b class="px who-p1">${names.p1.name}</b><span class="pairs-mid">${t('pairs.link', 'Link')}</span><b class="px who-p2">${names.p2.name}</b></div>`
@@ -229,14 +238,14 @@ export function LinkedPairs({ mine, gen, compact }) {
       const linkLabel = dead ? t('routes.dead', 'dead') : t('pairs.link', 'Link');
       if (pair) {
         return html`<div class=${`pair-row ${st.state}`} key=${area} data-area=${area} title=${areaName(doc, manifest, area)}>
-          <${PairMon} mon=${team.p1.get(area)} enc=${st.encs.p1} dead=${dead} gen=${gen} side="l" held=${held.p1} />
+          <${PairMon} mon=${team.p1.get(area)} enc=${st.encs.p1} dead=${dead} gen=${gen} side="l" held=${held.p1} marks=${marksAt(area)} />
           <span class=${`pair-link ${st.state}`} role="img" aria-label=${linkLabel}>${icon}</span>
-          <${PairMon} mon=${team.p2.get(area)} enc=${st.encs.p2} dead=${dead} gen=${gen} side="r" held=${held.p2} />
+          <${PairMon} mon=${team.p2.get(area)} enc=${st.encs.p2} dead=${dead} gen=${gen} side="r" held=${held.p2} marks=${marksAt(area)} />
         </div>`;
       }
       return html`<div class=${`grp-row ${st.state}`} key=${area} data-area=${area}>
         <div class="grp-area"><span class=${`pair-link ${st.state}`} role="img" aria-label=${linkLabel}>${icon}</span><span class="grp-name" title=${areaName(doc, manifest, area)}>${areaName(doc, manifest, area)}</span></div>
-        <div class="grp-cells">${slots.map((s) => html`<${GroupMon} key=${s} slot=${s} name=${names[s].name} mon=${team[s].get(area)} enc=${st.encs[s]} dead=${dead} gen=${gen} held=${held[s]} />`)}</div>
+        <div class="grp-cells">${slots.map((s) => html`<${GroupMon} key=${s} slot=${s} name=${names[s].name} mon=${team[s].get(area)} enc=${st.encs[s]} dead=${dead} gen=${gen} held=${held[s]} marks=${marksAt(area)} />`)}</div>
       </div>`;
     })}
     ${loose.length > 0 && html`<p class="tiny faint pairs-loose">${t('pairs.loose', 'Not linked yet: {names}', { names: loose.map((m) => m.nickname || speciesName(m.species)).join(', ') })}</p>`}
@@ -244,16 +253,16 @@ export function LinkedPairs({ mine, gen, compact }) {
 }
 
 /** One player's mon in a 3–4 player group row: sprite, level and HP – the name is in the tooltip (the column is narrow). */
-function GroupMon({ slot, name, mon, enc, dead, gen, held }) {
+function GroupMon({ slot, name, mon, enc, dead, gen, held, marks = [] }) {
   const species = mon?.species || caughtSpecies(enc);
   const nick = species ? mon?.nick || enc?.nickname || speciesName(species) : '';
   const label = `${name}: ${species ? nick : enc?.outcome === 'missed' ? t('routes.failed', 'missed') : t('pairs.open', 'open')}`;
   if (!species) return html`<div class="gm empty" style=${`--acc:var(--${slot})`} title=${label}><span>${enc?.outcome === 'missed' ? '✕' : '·'}</span></div>`;
   const st = !dead && mon ? statusOf(mon) : '';
   const atHeld = !!held && !!mon && !dead && shownLevel(mon.level) >= held;
-  const full = [label, st && statusLabel(st), atHeld && heldText()].filter(Boolean).join(' · ');
-  return html`<div class=${`gm ${dead ? 'dead' : ''} ${!mon ? 'boxed' : ''} ${st === 'fnt' ? 'fainted' : ''} ${atHeld ? 'held' : ''}`} style=${`--acc:var(--${slot})`} title=${full} role="img" aria-label=${full}>
-    <${Sprite} id=${species} shiny=${mon?.shiny || enc?.shiny} size=${32} gen=${gen} />
+  const full = [label, st && statusLabel(st), atHeld && heldText(), ...(dead ? [] : marks.map(modeMarkLabel))].filter(Boolean).join(' · ');
+  return html`<div class=${`gm ${dead ? 'dead' : ''} ${!mon ? 'boxed' : ''} ${st === 'fnt' ? 'fainted' : ''} ${atHeld ? 'held' : ''} ${!dead && marks.includes('roulette') ? 'mm-chosen' : ''}`} style=${`--acc:var(--${slot})`} title=${full} role="img" aria-label=${full}>
+    <span class="mm-marks"><${Sprite} id=${species} shiny=${mon?.shiny || enc?.shiny} size=${32} gen=${gen} />${!dead && html`<${ModeMarks} kinds=${marks} size=${12} />`}</span>
     <span class="gm-lv num">${shownLevel(mon?.level) || shownLevel(enc?.level) || ''}</span>
     ${st && st !== 'fnt' && html`<span class=${`pp-st gm-st ${st}`} aria-hidden="true">${statusLabel(st)}</span>`}
     ${mon?.maxHp && !dead ? html`<${HpBar} hp=${mon.hp} max=${mon.maxHp} />` : html`<span class="gm-sub">${dead ? t('routes.dead', 'dead') : t('pairs.boxedShort', 'box')}</span>`}
@@ -413,6 +422,7 @@ function TeamList({ mine, gen, compact }) {
   // straight from RAM while playing (the doc lags a poll behind); the doc's copy carries the areas
   const areaByKey = new Map(tracked.map((m) => [m.key, m.area]));
   const team = (mine?.length ? mine.filter((m) => !m.isEgg && m.species).map((m) => ({ ...m, level: shownLevel(m.level), nick: m.nickname, area: areaByKey.get(m.key) || null })) : tracked.filter((m) => !m.egg));
+  const marksAt = isTogether(manifest) ? () => [] : marksOfState(modeStateOf(doc, manifest));
   return html`<section class=${`team-list ${compact ? 'compact' : ''}`} aria-label=${t('play.yourTeam', 'Your team')}>
     <div class="tl-head"><b class="px who-p1">${t('play.yourTeam', 'Your team')}</b>${cap && html`<span class="tiny faint">${t('session.capShort', 'cap {n}', { n: cap })}</span>`}</div>
     ${team.length === 0 && html`<p class="small muted">${t('team.empty', 'Your team shows up here as soon as you have Pokémon.')}</p>`}
@@ -422,7 +432,7 @@ function TeamList({ mine, gen, compact }) {
       const over = cap && m.level > cap;
       const name = m.nick || speciesName(m.species);
       return html`<div class=${`tl-row ${dead ? 'dead' : ''} ${st === 'fnt' ? 'fainted' : ''}`} key=${m.key || m.species} title=${m.area ? areaName(doc, manifest, m.area) : t('board.unlinked', 'unassigned')}>
-        <${Sprite} id=${m.species} shiny=${m.shiny} size=${32} gen=${gen} />
+        <span class="mm-marks"><${Sprite} id=${m.species} shiny=${m.shiny} size=${32} gen=${gen} />${!dead && html`<${ModeMarks} kinds=${marksAt(m.area)} size=${12} />`}</span>
         <div class="tl-body">
           <div class="tl-top"><span class="tl-name">${name}</span>
             <span class=${`tl-lv num ${over ? 'over' : cap && m.level >= cap ? 'at' : ''}`}>${m.level ? `${t('common.lv', 'Lv')} ${m.level}` : ''}${cap ? html`<span class="tl-cap">/${cap}</span>` : ''}</span></div>

@@ -11,7 +11,7 @@ import { initFavourites } from './lib/favourites.mjs';
 import { initHandheld, prewarm as prewarmHandheld } from './lib/handheld/look.mjs';
 import { primeAudio } from './lib/handheld/steady.mjs';
 import { detectLayout, resolveHotkeys, accelerator } from './lib/controls.mjs';
-import { applySnapshot, applyTogether, isTogether, runSection, runStateId, togetherGames, announceGame, snapshotFromSave, players as getPlayers, areaName, feedText, othersOf, slotsOf, runMode, checks, loadLocationTables, genOfRun, wipedSlot, failRun, logLinkTrade, logLinkBattle, rules as getRules, lives as getLives, livesFor, settleLives, revealHeld, startRules, HELD_PREFIX } from './lib/run.mjs';
+import { applySnapshot, applyTogether, isTogether, runSection, runStateId, togetherGames, announceGame, snapshotFromSave, players as getPlayers, areaName, feedText, othersOf, slotsOf, runMode, checks, loadLocationTables, genOfRun, wipedSlot, failRun, logLinkTrade, logLinkBattle, rules as getRules, lives as getLives, livesFor, settleLives, settleModes, revealHeld, startRules, HELD_PREFIX } from './lib/run.mjs';
 import { attachRps } from './lib/worldrps.mjs';
 import { inviteBlock, BLOCK_CODE } from '/shared/playtogether.mjs';
 import { hardCapOn } from '/shared/rules.mjs';
@@ -45,6 +45,7 @@ import { SettingsView, gpuFallbackText, settingsLink } from './views/settings.mj
 import { GuideView } from './views/guide.mjs';
 import { StreamView } from './views/stream.mjs';
 import { useStreamer } from './lib/streamer.mjs';
+import { useDiscordPrefs } from './lib/discordactivity.mjs';
 import { UpdateBanner } from './views/update.mjs';
 import { DeathAlert } from './views/session-info.mjs';
 import { RestartOffer, RunOverNotice } from './views/restart.mjs';
@@ -57,6 +58,9 @@ import { WhatsNew } from './views/whatsnew.mjs';
 import { mayShowWhatsNew, whatsNewPending, whatsNewSeenPatch, WHATS_NEW_EVENT } from './lib/whatsnew.mjs';
 import { mySlotIn, knownSlotIn, likelySlotIn } from './lib/restart.mjs';
 import { initRules, setupHostRules } from './lib/hostrules.mjs';
+import { announceModes, startDirector, announceWild } from './lib/modes.mjs';
+import { startModeIcons } from './lib/modeicons.mjs';
+import { ModeMoments } from './views/modes.mjs';
 import { IS_MAC, IS_WIN, PLATFORM, shortcut } from './lib/platform.mjs';
 import { TrophiesView, TrophyToasts } from './views/trophies.mjs';
 import { syncTrophies, rememberSlots, watchRun, onTrophyUnlock } from './lib/trophies.mjs';
@@ -364,6 +368,8 @@ function App() {
   const inboxKey = useRef('');
   const [route, navigate] = useRoute();
   const streamer = useStreamer();
+  // "Show what I'm playing on Discord" (lib/discordactivity.mjs): the setting and streamer mode – the play view adds the game
+  useDiscordPrefs(status?.config, streamer);
   // controller navigation of the app's screens (lib/padnav.mjs) – it reads the latest settings through the ref
   const statusRef = useRef(null);
   statusRef.current = status;
@@ -611,10 +617,14 @@ function App() {
       }
       // a SoulLink's rules are the host's: signed by its computer, checked when they come in (lib/hostrules.mjs)
       stopHost = setupHostRules(d, m, { me: mySlotIn(m), reload: () => !cancelled && reloadManifest(runId) });
+      // the challenge modes (lib/modes.mjs): this app knows them; the host's computer draws for the run
+      if (mySlotIn(m) && !isTogether(m)) announceModes(d, mySlotIn(m));
+      const stopDirector = startDirector(d, m);
       const unsubDoc = d.subscribe(() => setDocVersion((v) => v + 1));
       unsub = () => {
         unsubDoc();
         stopHost();
+        stopDirector();
       };
       setDoc(d);
       setRunData(rd);
@@ -634,6 +644,11 @@ function App() {
 
   // doc and manifest are loaded separately – only use them together once they belong to the same run.
   const runDoc = doc && manifest && doc.runId === manifest.id ? doc : null;
+  // the type lottery (lib/modes.mjs): this player's pool from their own game, while the draw waits for it
+  const lotteryWaits = !!runDoc && !isTogether(manifest) && getRules(runDoc, manifest).typeLottery === true && !runDoc.get('draw:types', null)?.types;
+  useEffect(() => {
+    if (lotteryWaits) announceWild(runDoc, manifest, me, runData).catch(() => {});
+  }, [lotteryWaits, runDoc, me, runData, runDoc?.get(`romcaps:${me}`, null)?.caps?.[0]]);
   // Sounds are a per-computer preference (Settings), not a shared run rule.
   const soundOn = useRef(true);
   soundOn.current = status?.config?.sounds !== false;
@@ -666,6 +681,7 @@ function App() {
     if (!runDoc) return;
     const doc = runDoc;
     // deaths that came in while the run wasn't open (see below) – once the notice below is listening
+    queueMicrotask(() => settleModes(doc, manifest));
     queueMicrotask(() => settleLives(doc, manifest));
     return doc.subscribe((keys, remote, info) => {
       const names = getPlayers(doc, manifest);
@@ -674,6 +690,8 @@ function App() {
       // The lives rule for deaths that didn't go through this app's spendLife: a 2.7.4 partner doesn't know the rule,
       // and two deaths made offline only use up a pool once they meet. Settled from the doc – once, and with the same
       // log line on every computer (lib/run.mjs settleLives); after this change has gone to every subscriber.
+      // (the challenge modes likewise – shared/modes.mjs: a death that ends the run by a mode, the same line everywhere)
+      if (keys.some((k) => k.startsWith('pair:') || k === 'rules')) queueMicrotask(() => settleModes(doc, manifest));
       if (keys.some((k) => k.startsWith('pair:') || k.startsWith('extra:'))) queueMicrotask(() => settleLives(doc, manifest));
       for (const k of keys) {
         // The run just ended (a wipe here or at the partner's, or marked failed / won): the notice for both.
@@ -1300,8 +1318,10 @@ function App() {
       <${RunOverNotice} status=${restartOffer ? null : runOver} onClose=${() => setRunOver(null)} /><//>
     <${DialogBoundary} id=${restartOffer?.id || ''} onError=${closeRestartOffer} toast=${toast}>
       <${RestartOffer} offer=${restartOffer} onClose=${closeRestartOffer} /><//>
+    <${DialogBoundary} id=${runDoc?.runId || ''} toast=${toast}>${!runOver && html`<${ModeMoments} />`}<//>
   <//>`;
 }
 
 document.addEventListener('keydown', groupArrowKeys);
+startModeIcons();
 render(html`<${App} />`, document.getElementById('app'));

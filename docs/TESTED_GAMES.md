@@ -441,6 +441,27 @@ German FireRed/LeafGreen (2.3.1, issue #16) – the memory table was right, two 
   Marmoria" for a German app. It now takes the table with the most different names, a name may have a lower-case
   letter ("DIGDAs HÖHLE"), and "POKéMON-HAUS" is shown as "Pokémon-Haus".
 
+### Challenge modes: the boss games (3.1)
+
+Boss sudden death is offered only where souldew knows for sure that a battle is a boss's – the gym leaders, the
+Elite Four and the champion. Two halves have to be known: the running battle's trainer (shared/live/raidhp.mjs, the
+reader the raids use) and which trainers are bosses (shared/live/bosses.mjs):
+
+| Game | Who is a boss | Checked against |
+|---|---|---|
+| Red, Blue (US) | trainer classes 33–40, 43 (champion), 44, 46, 47; Giovanni (29) only as his third party | pokered constants and the ROM's TrainerDataPointers (first parties: Brock's Geodude 12, Onix 14 …) |
+| Crystal (US) | classes 1–8, 17–19, 21, 26, 35, 46, 64 (leaders), 11, 13–15 (Elite Four), 16 (champion) | the ROM's class names (LEADER / ELITE FOUR / CHAMPION) |
+| FireRed, LeafGreen (US) | class LEADER 84, ELITE FOUR 87, CHAMPION 90, read from the ROM's trainer table | the class names in both ROMs – the Hoenn classes left in the ROM belong to no battle |
+| Emerald (US) | class ELITE FOUR 31, LEADER 32, CHAMPION 38, from the ROM's trainer table | the class names in the ROM |
+
+The Gen 3 games read the classes from the ROM, so a randomized ROM works too (a randomizer keeps the classes). Every
+other game, other languages and ROM hacks don't offer the mode ("Not available for this game"): their trainers
+aren't known for sure.
+
+The **type lottery** draws from the types of the wild Pokémon a player can catch early – the encounter tables of the
+areas before the first boss, grass and caves – and falls back to every type in the game's wild encounters when
+souldew can't tell which areas come early.
+
 ## Known gaps
 
 - Catching demos (2.8.1): told by the battle type in Gen 1–3 (pret decomps) and, in the DS games, by the demo's two

@@ -104,3 +104,24 @@ test('3.0.3: the run overview window carries this build\'s name', () => {
   assert.match(read('web/overview.html'), new RegExp(`<title>${EDITION.name}</title>`));
   assert.doesNotMatch(read('web/overview.mjs'), /: 'souldew';/);
 });
+
+test('3.1: no Discord Rich Presence under the official souldew Discord app – never touched, setting hidden', () => {
+  // server/lib/discordactivity.mjs: the official app's client id, "Get souldew" → souldew.app, its pictures from souldew.app
+  assert.equal(EDITION.discordActivity, false);
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const app = read('server/app.mjs');
+  assert.match(app, /discordActivity\(\{[^\n]*allowed: EDITION\.discordActivity && discord === true/);
+  assert.match(app, /discordActivity: EDITION\.discordActivity && config\.discordActivity !== false,/, 'the page is told it is off: it reports nothing');
+  assert.match(read('web/views/settings/online.mjs'), /\$\{EDITION\.discordActivity && html`<\$\{Item\} id="discord-activity">/);
+  assert.match(read('web/lib/settingsindex.mjs'), /id: 'discord-activity', section: 'online', hidden: !EDITION\.discordActivity/);
+});
+
+test('3.1 at 8 players: the Type lottery route takes p1–p8, partner video stays capped for big groups', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const app = read('server/app.mjs');
+  assert.ok(app.includes(String.raw`\/wild\/(p[1-8])$/`), 'GET /api/runs/<id>/wild/<slot> for every slot of 8');
+  assert.doesNotMatch(app, /\(p\[1-4\]\)/);
+  const sync = read('web/lib/sync.mjs');
+  assert.match(sync, /maxVideoWatchers: 3,/);
+  assert.match(sync, /\.slice\(0, SCREEN\.maxVideoWatchers\)/);
+});

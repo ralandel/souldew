@@ -9,7 +9,7 @@ import { api } from '../lib/api.mjs';
 import { serverErrorText } from '../lib/errors.mjs';
 import { gameById, gameTitle, speciesName, hackById, itemName, moveName } from '../lib/data.mjs';
 import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
-import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry } from '/shared/live/parse.mjs';
+import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure } from '/shared/live/parse.mjs';
 import { systemGeneration } from '/shared/romid.mjs';
 import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, zCrystals, locateCtrBag, moneyMax } from '/shared/live/cheats.mjs';
 import { CheatMenu, cheatConfirmText, cheatDoneText, cheatFailText } from './cheatmenu.mjs';
@@ -26,6 +26,10 @@ import { FeatureCheck, romFeatures } from '/shared/live/features.mjs';
 import { gymCapsFamily, hgssCaps, trialsPassed } from '/shared/routes.mjs';
 import { hardCapOn } from '/shared/rules.mjs';
 import { hardCapWant, hardCapRomWhy } from '/shared/live/hardcap.mjs';
+import { battleTrainerId } from '/shared/live/raidhp.mjs';
+import { isBossTrainer } from '/shared/live/bosses.mjs';
+import { bossModeAvailable } from '/shared/modes.mjs';
+import { countBout } from '../lib/modes.mjs';
 import { shiftEntry } from '/shared/live/romwram.mjs';
 import { TeamGuard } from '/shared/live/teamguard.mjs';
 import { RulesTab } from './board.mjs';
@@ -53,6 +57,7 @@ import { settingsLink } from '../lib/settingsindex.mjs';
 import { shinyThreshold } from '/shared/shiny.mjs';
 import { ctrUpdateNote } from '../lib/ctrupdate.mjs';
 import { presenceLoop, presenceBody } from '../lib/presence.mjs';
+import { useDiscordPlay, discordGame } from '../lib/discordactivity.mjs';
 import { resolveHotkeys, hotkeyOf, keyMatches } from '../lib/controls.mjs';
 import { uiScaleKeyDown, setPlayKeys } from '../lib/uiscale.mjs';
 import { hotkeyHint, comboLabel } from './guide.mjs';
@@ -380,6 +385,7 @@ export function GameSession({ session, mode }) {
   // alone until the game is found
   const [liveGen, setLiveGen] = useState(null);
   const [liveGame, setLiveGame] = useState(''); // … and its entry's id (the battle helper's catch chance: Ruby/Sapphire's quirk)
+  const [liveBadges, setLiveBadges] = useState(null); // the badges read from the game (Discord: a game outside a run has no run doc)
   const [osd, setOsd] = useState(null);
   const [mine, setMineState] = useState(null); // latest live party read from RAM
   // The live loop reads RAM every 700 ms – only re-render the session when something visible changed.
@@ -498,14 +504,27 @@ export function GameSession({ session, mode }) {
   // A run whose doc isn't here yet boots held too: the play view lets go as soon as it sees the rule is off)
   const [hardRef0] = useState(() => isRun && (!doc || !manifest || (!isTogether(manifest) && !doc.get('run:status', null) && hardCapOn(getRules(doc, manifest)) && !hardCapRomWhy(manifest))));
   const solo = isRun && runMode(manifest) === 'nuzlocke';
+  // Boss sudden death: watch for boss battles (the run's game must be one souldew tells them in – shared/modes.mjs)
+  const bossWatch = useRef(false);
+  bossWatch.current = isRun && !!doc && !!manifest && getRules(doc, manifest).bossDeath === true && bossModeAvailable(manifest?.game?.id, { hack: !!(manifest?.game?.hackId || manifest?.game?.hackName || manifest?.patch) });
+  const bossNow = useRef(false);
+  const [bossOn, setBossOn] = useState(false);
+  // The bomb (shared/modes.mjs): every battle that ends is counted – the host's app makes the bomb jump
+  const battleWas = useRef(false);
+  useEffect(() => {
+    const now = !!battle?.enemy?.species;
+    if (battleWas.current && !now && isRun && doc && manifest && me && !doc.get('run:status', null)) countBout(doc, manifest, me);
+    battleWas.current = now;
+  }, [!!battle?.enemy?.species]);
   // Where you are and whom you fight, for the stream overlays (shared/overlay.mjs "where:<slot>"): written only
   // when the place or the battle changes, never per frame – the partners get it with the next sync like the rest.
-  const whereKey = here ? `${here.gen}.${here.id}.${battle?.kind || ''}.${battle?.enemy?.species || ''}` : '';
+  const whereKey = here ? `${here.gen}.${here.id}.${battle?.kind || ''}.${battle?.enemy?.species || ''}.${bossOn ? 'b' : ''}` : '';
   // `wild`: the last wild Pokémon fought at this place (set when its battle ends, below) – it stays with the place
   // until the player moves on; the board's "Missed" fills it in (lib/run.mjs lastWildAt).
   useEffect(() => {
     if (!isRun || !doc || !me || !here) return;
-    const fight = battle?.enemy?.species ? { kind: battle.kind || 'wild', species: battle.enemy.species, level: battle.enemy.level ?? null } : null;
+    // (`boss`: a boss battle under Boss sudden death – the stream overlay lights "on the line")
+    const fight = battle?.enemy?.species ? { kind: battle.kind || 'wild', species: battle.enemy.species, level: battle.enemy.level ?? null, ...(bossOn ? { boss: true } : {}) } : null;
     const was = doc.get(`where:${me}`, null);
     const wild = was?.wild && was.gen === here.gen && was.id === here.id ? was.wild : null;
     doc.set(`where:${me}`, { gen: here.gen, id: here.id, name: here.name, at: Date.now(), ...(fight ? { fight } : {}), ...(wild ? { wild } : {}) });
@@ -1181,15 +1200,16 @@ export function GameSession({ session, mode }) {
       // "Re-sync from game" (the team panel, #91): the reader starts over as if the game had just been opened – the team,
       // the PC and the places souldew found them at are read anew – and the next snapshot matches the run with them (an
       // encounter entered by hand gets its Pokémon where that is clear – web/lib/run.mjs looseLinker). Nothing the
-      // player entered is undone, nothing is filed twice.
-      resyncRef.current = () => {
+      // player entered is undone, nothing is filed twice. Also after "Reset" (`why`): the reader's places and its search
+      // came from the game before it – Boundless Black 2 kept showing a party that wasn't the player's after a reset (#18)
+      resyncRef.current = (why = null) => {
         if (stopped) return false;
         for (const k of Object.keys(state)) if (k !== 'onDiag' && k !== 'gbSram') delete state[k];
         teamGuard.reset();
         lastTeam = null;
         seenKeys = null;
         lastLocate = 0;
-        diag('live', { type: 'resync' });
+        diag('live', { type: 'resync', ...(why ? { why } : {}) });
         return true;
       };
       const tick = () => {
@@ -1321,7 +1341,9 @@ export function GameSession({ session, mode }) {
               setBattle(shown.battle);
               // (every poll – a stray reading must not decide whether the battle was a wild one)
               missedTr.current.wait = missedWait(entry.gen); // (the 3DS games file a catch only after its Pokédex and nickname screens)
-              const ended = isRun ? missedTr.current.see(fight, Date.now(), hereNow) : null;
+              // (a battle that only left the panel because nothing changed in it – no battle flag for this game yet – is no
+              // "not caught": it may still be running, #21)
+              const ended = isRun ? missedTr.current.see(fight, Date.now(), hereNow, { unsure: battleEndUnsure(state) }) : null;
               if (ended) wildEndRef.current?.(ended);
               setDemo(!!seen && !fight);
               inBattle = !!seen;
@@ -1330,6 +1352,7 @@ export function GameSession({ session, mode }) {
               setLiveState({ status: 'live', entry: entry.name });
               if (Number.isInteger(entry.gen)) setLiveGen((g) => (g === entry.gen ? g : entry.gen));
               setLiveGame((g) => (g === entry.id ? g : entry.id || ''));
+              if (Number.isInteger(res.badges)) setLiveBadges((b) => (b === res.badges ? b : res.badges));
               // Sun/Moon, Ultra Sun/Ultra Moon have no badges: the trials passed, by their Z-Crystals in the bag (the level cap)
               const trials = entry.gen === 7 && !fight ? trialsPassed(entry.id, zCrystals(ent, e.read, state)) : undefined;
               if (fc) {
@@ -1360,7 +1383,15 @@ export function GameSession({ session, mode }) {
               // (a game still in a link room after its session ended – it says so itself: nothing of it is the run's)
               const g0 = isRun && !target.link ? gameOfEntry(ent) : null;
               const linkedGame = !!g0 && gameLinked(g0, e.read, { inBattle: !!seen });
-              if (isRun) snapRef.current?.({ source: 'live', party, boxes: res.boxes || null, ...(res.box ? { box: res.box } : {}), game: entry.id, here: hereNow, ...(res.badges !== undefined ? { badges: res.badges } : {}), ...(trials !== undefined ? { trials } : {}), ...(romCaps !== undefined ? { romCaps } : {}), ...(linkedGame ? { linkedGame: true } : {}) }, { battle: fight, held: shown.held });
+              // Boss sudden death (shared/modes.mjs): a gym leader's, the Elite Four's or the champion's battle – a faint in it
+              // ends the run (only in the games where souldew tells them for sure: shared/live/bosses.mjs)
+              const boss = isRun && fight?.kind === 'trainer' && bossWatch.current && isBossTrainer(entry.id, battleTrainerId(ent, e.read), own?.bosses);
+              if (bossNow.current !== !!boss) {
+                bossNow.current = !!boss;
+                setBossOn(!!boss);
+              }
+              const fightB = boss ? { ...fight, boss: true } : fight;
+              if (isRun) snapRef.current?.({ source: 'live', party, boxes: res.boxes || null, ...(res.box ? { box: res.box } : {}), game: entry.id, here: hereNow, ...(res.badges !== undefined ? { badges: res.badges } : {}), ...(trials !== undefined ? { trials } : {}), ...(romCaps !== undefined ? { romCaps } : {}), ...(linkedGame ? { linkedGame: true } : {}) }, { battle: fightB, held: shown.held });
               const g = pay && gameNow();
               if (g) {
                 if (ent.gen === 3 && world3?.from !== ent) world3 = { from: ent, t: worldTable(ent) };
@@ -1718,6 +1749,16 @@ export function GameSession({ session, mode }) {
   infoRef.current = () => stateInfo({ party: myParty, badges: badgeless ? undefined : myLive?.badges, core });
   // progress since the last in-game save → "not saved" warning on close / quit, age in the header
   const guard = useSaveGuard({ id: target.stateId, label: target.label, party: mine, badges: myLive?.badges, running: phase === 'running', paused });
+  // "Show what I'm playing on Discord" (lib/discordactivity.mjs, Settings › Online): the game, the mode, where and how
+  // far, the players online – while the game runs, timed from the moment it first ran
+  const discordStart = useRef(0);
+  if (phase === 'running' && !discordStart.current) discordStart.current = Date.now();
+  useDiscordPlay(phase === 'running' && !ctrFail ? {
+    system: target.system, game: discordGame({ target, manifest }), mode: isRun ? runMode(manifest) : 'solo', area: here?.name || null,
+    badges: badgeless ? null : isRun ? myLive?.badges ?? null : liveBadges,
+    online: others.filter((s) => onlineSlots?.has(s)).length, players: isRun && manifest ? slotsOf(manifest).length : 1, run: isRun ? manifest?.id : null,
+    start: discordStart.current,
+  } : null);
   const focusGame = () => frame.current?.contentWindow?.focus();
   // Controller navigation (lib/padnav.mjs): the game owns the controller while it fills the page and plays; pausing it
   // or opening anything over it (a menu, a panel, a prompt on the screen) hands it to the app.
@@ -1961,7 +2002,7 @@ export function GameSession({ session, mode }) {
             ${asked && html`<${MissedPrompt} key=${asked.id} missed=${asked.foe} here=${asked.here} onDone=${(no) => { setQuestions((qs) => (no ? dropQuestion(qs, asked, { areaOf: (q) => areaRef.current(q) }) : qs.filter((q) => q !== asked))); focusGame(); }} />`}
             ${confirmReset && html`<div class="screen-confirm" role="alertdialog" aria-live="assertive">
               <span class="grow">${t('play.resetConfirm', 'Reset the game? Unsaved progress is lost.')}</span>
-              <button class="btn small primary" onClick=${() => { setConfirmReset(false); emu()?.restart(); revealNow(); payRef.current?.restarted(); focusGame(); }}>${t('play.resetYes', 'Reset')}</button>
+              <button class="btn small primary" onClick=${() => { setConfirmReset(false); emu()?.restart(); resyncRef.current?.('reset'); revealNow(); payRef.current?.restarted(); focusGame(); }}>${t('play.resetYes', 'Reset')}</button>
               <button class="btn small ghost" data-pad-back onClick=${() => { setConfirmReset(false); focusGame(); }}>${t('common.cancel', 'Cancel')}</button>
             </div>`}
             ${confirmCheat && !confirmReset && !pendingLoad && html`<div class="screen-confirm" role="alertdialog" aria-live="assertive">
@@ -2123,6 +2164,8 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
   const hardOn = isRun && !!doc && !!manifest && !isTogether(manifest) && !doc.get('run:status', null) && hardCapOn(getRules(doc, manifest));
   const hardRef = useRef(hardOn);
   hardRef.current = hardOn;
+  const tightRef = useRef(false); // Tight caps (shared/modes.mjs): the game holds the cap 5 lower too
+  tightRef.current = hardOn && !!getRules(doc, manifest).tightCaps;
   const hardRom = useRef(null); // (a ROM hack or a ROM souldew doesn't know: never held – shared/live/hardcap.mjs)
   hardRom.current = hardOn ? hardCapRomWhy(manifest) : null;
   useEffect(() => {
@@ -2136,7 +2179,7 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       if (!on && (!held || held.cap === null)) return void report(null);
       // (a player page without the cap: the browser player – EmulatorJS – or the 3DS player)
       const rom = hardRom.current;
-      const want = !held && on ? { cap: undefined, why: rom || (target.system === 'gba' ? 'browser' : 'system') } : hardCapWant({ on, held, read: capRead.current, rom });
+      const want = !held && on ? { cap: undefined, why: rom || (target.system === 'gba' ? 'browser' : 'system') } : hardCapWant({ on, held, read: capRead.current, rom, tight: tightRef.current });
       if (want.cap !== undefined && held && want.cap !== held.cap) {
         busy = true;
         try {

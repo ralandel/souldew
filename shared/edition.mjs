@@ -59,6 +59,10 @@ export const EDITION = Object.freeze({
    *  (accounts.souldew.app). false: never contacted; Sign in, Settings › Account and the friends features hide. Invite
    *  codes work without it. */
   accounts: false,
+  /** "Show what I'm playing on Discord" (3.1: Rich Presence through the Discord app on the player's computer,
+   *  server/lib/discordactivity.mjs) – it shows the official souldew Discord application ("Playing souldew", its
+   *  pictures from souldew.app, a "Get souldew" button). false: the Discord app is never touched, the setting hides. */
+  discordActivity: false,
 
   /** Public addresses shown in the app (shared/links.mjs). */
   links: {

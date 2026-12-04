@@ -152,12 +152,18 @@ export function partySizes(list) {
   const sorted = list.filter((t) => t.n).sort((a, b) => a.ptr - b.ptr);
   for (let i = 0; i + 1 < sorted.length; i++) {
     const t = sorted[i];
-    const d = sorted[i + 1].ptr - t.ptr;
-    if (d <= 0 || d % t.n) continue;
-    const s = d / t.n;
-    if (s < 6 || s > 64) continue;
-    const k = `${t.flags}:${s}`;
-    votes.set(k, (votes.get(k) || 0) + 1);
+    const step = sorted[i + 1].ptr - t.ptr;
+    // the step as it is, and less 4 bytes: UPR ZX writes the parties it changed (extra boss Pokémon, other movesets)
+    // anew, each followed by 4 bytes – a randomized FireRed's 16-byte parties then read as 18 (2 members), 20 (1) or 17
+    // (4), its leaders' levels as garbage and the caps as none (measured: "f1 n2 pad4" 219 times, "pad0" 9). The true
+    // size gets the votes of every party count; the padded readings scatter.
+    for (const d of [step, step - 4]) {
+      if (d <= 0 || d % t.n) continue;
+      const s = d / t.n;
+      if (s < 6 || s > 64) continue;
+      const k = `${t.flags}:${s}`;
+      votes.set(k, (votes.get(k) || 0) + 1);
+    }
   }
   const size = {};
   for (const [k, n] of votes) {

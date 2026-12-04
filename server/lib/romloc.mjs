@@ -14,7 +14,9 @@ import zlib from 'node:zlib';
 import { romLocations, gen3MapTable, gen3MapHeaders, gen3RamMoved, gbMapHeaders } from '../../shared/live/romloc.mjs';
 import { romSpecies, gen3Forms, gen3ItemNames, gen3MoveNames, gen3MoveMap, gen5Species, gen5ItemNames } from '../../shared/live/romspecies.mjs';
 import { romTypes } from '../../shared/live/romtypes.mjs';
+import { gen5BattleCode } from '../../shared/live/battle5.mjs';
 import { romCaps } from '../../shared/live/romcaps.mjs';
+import { romBosses } from '../../shared/live/bosses.mjs';
 import { gbWramShift } from '../../shared/live/romwram.mjs';
 import { findEntry } from '../../shared/live/parse.mjs';
 import { identifyRom } from '../../shared/romid.mjs';
@@ -26,7 +28,7 @@ import { identifyCtr } from '../../shared/ctr.mjs';
 import { ctrZonePlaces } from '../../shared/live/ctrzones.mjs';
 import { musicIndex } from '../../shared/ctr/musicindex.mjs';
 
-const VERSION = 29; // bump when romData() / ctrData() change what they find or the shape of the result (13: types and level caps from the ROM, 14: 3DS zone tables, 15: their header, 16: Gen 3 hacks with moved RAM, badge flags by the leaders' order, 17: Black/White zone headers, 18: catch rates with the types, the Game Boy enemy's status / catch rate / battle type moved with a hack's RAM, 19: the Game Boy map headers, Gen 3 map headers, Black 2/White 2 zone headers – the place sign checks the game's copy of the current map's header against them, 20: Yellow's map headers (249 maps) and its memory table entry found from its ROM header, 21: Gen 5 forms' types, 22: a 3DS game's music streams – shared/ctr/musicindex.mjs, 23: GBA species' abilities and the ability names – romtypes.mjs gbaAbilities, 24: an expanded GBA engine's species after a gap of left-out ones and its Megas / Primal forms – romspecies.mjs gen3Forms, 25: Pokémon Quetzal – its own party struct (`layout3`), place names, item names and one species table, not two, 26: level caps of a randomized game whose trainer classes were renamed – Gen 3 leaders by their badge flags, Diamond/Pearl/Platinum by class number, #70, 27: Gen 5 species by the ROM's names – a hack with Pokémon past 649 (Boundless Black 2) – and its item names, 28: Gen 3 caps by the base game's badge flags where a hack kept them – Light Platinum – and the champion of the league the badges lead to, 29: a hack's own level caps from its profile – Boundless Black 2)
+const VERSION = 33; // bump when romData() / ctrData() change what they find or the shape of the result (33: where a Black/White or Black 2/White 2 ROM of any language puts its battle code – the battle flag, shared/live/battle5.mjs, 32: the bosses kept in the result – fromRomCache dropped them, 31: the caps of a randomized GBA game whose parties UPR ZX wrote anew – 4 bytes after each, romcaps.mjs partySizes, 30: the bosses' trainer ids of FireRed/LeafGreen/Emerald – shared/live/bosses.mjs, 13: types and level caps from the ROM, 14: 3DS zone tables, 15: their header, 16: Gen 3 hacks with moved RAM, badge flags by the leaders' order, 17: Black/White zone headers, 18: catch rates with the types, the Game Boy enemy's status / catch rate / battle type moved with a hack's RAM, 19: the Game Boy map headers, Gen 3 map headers, Black 2/White 2 zone headers – the place sign checks the game's copy of the current map's header against them, 20: Yellow's map headers (249 maps) and its memory table entry found from its ROM header, 21: Gen 5 forms' types, 22: a 3DS game's music streams – shared/ctr/musicindex.mjs, 23: GBA species' abilities and the ability names – romtypes.mjs gbaAbilities, 24: an expanded GBA engine's species after a gap of left-out ones and its Megas / Primal forms – romspecies.mjs gen3Forms, 25: Pokémon Quetzal – its own party struct (`layout3`), place names, item names and one species table, not two, 26: level caps of a randomized game whose trainer classes were renamed – Gen 3 leaders by their badge flags, Diamond/Pearl/Platinum by class number, #70, 27: Gen 5 species by the ROM's names – a hack with Pokémon past 649 (Boundless Black 2) – and its item names, 28: Gen 3 caps by the base game's badge flags where a hack kept them – Light Platinum – and the champion of the league the badges lead to, 29: a hack's own level caps from its profile – Boundless Black 2)
 const memo = new Map(); // ROM id → { result, failedAt? }
 /** A scan that failed is tried again after this long (a file a scanner held, a drive that slept). */
 const RETRY_FAILED_MS = (process.env.NODE_TEST_CONTEXT && Number(process.env.SLS_ROMDATA_RETRY_MS)) || 30000;
@@ -130,7 +132,22 @@ export function romData(u8, sharedDir, { step = () => {}, light = null } = {}) {
   // an engine whose party struct isn't the base game's (Pokémon Quetzal: 104 bytes – shared/live/quetzal.mjs): the live
   // readers convert it (parse.mjs LiveTables.withRom)
   const layout3 = isQuetzal(header) ? 'quetzal' : null;
-  return { data, species, wram: vanilla ? null : gbShift(u8, o), gbMaps: gbMaps(u8, o), types, caps, capsWhy: caps ? null : c.why || null, ...own, header, vanilla, layout3 };
+  // the bosses' trainer ids (FireRed/LeafGreen/Emerald – shared/live/bosses.mjs): Boss sudden death tells their battles
+  let bosses = null;
+  try {
+    bosses = header?.system === 'gba' ? romBosses(u8, o.gen3Charset?.table || o.gen3Charset || {}) : null;
+  } catch {
+    bosses = null;
+  }
+  // Black/White, Black 2/White 2 in any language (or a hack built on one): where its battle code stands while a battle runs
+  // – the battle flag, from its own overlay table (shared/live/battle5.mjs, #21)
+  let battle5 = null;
+  try {
+    battle5 = header?.system === 'nds' ? gen5BattleCode(u8) : null;
+  } catch {
+    battle5 = null;
+  }
+  return { data, species, wram: vanilla ? null : gbShift(u8, o), gbMaps: gbMaps(u8, o), types, caps, capsWhy: caps ? null : c.why || null, ...own, header, vanilla, layout3, bosses, battle5 };
 }
 
 /**
@@ -225,7 +242,7 @@ export const isCtrFile = (file) => Boolean(file) && isCtrExt(extname(file).slice
 /** What romDataFor finds when there's nothing to find – also the list of fields the disk cache must give back. */
 // (`failed`: why a scan gave no data – 'timeout' or 'error' –, with the header and `vanilla` of romLight where the file
 // could be read that far; null for a scan that worked)
-export const ROMDATA_NONE = Object.freeze({ data: null, species: null, wram: null, gbMaps: null, types: null, caps: null, capsWhy: null, items: null, moves: null, header: null, vanilla: null, music: null, layout3: null, failed: null });
+export const ROMDATA_NONE = Object.freeze({ data: null, species: null, wram: null, gbMaps: null, types: null, caps: null, capsWhy: null, items: null, moves: null, header: null, vanilla: null, music: null, layout3: null, bosses: null, battle5: null, failed: null });
 /** A disk-cache entry back into romDataFor's result (every field of ROMDATA_NONE – a missing one would be lost on the
  * next start, as the own types of Too Many Types were). */
 export const fromRomCache = (v) => Object.fromEntries(Object.keys(ROMDATA_NONE).map((k) => [k, v[k] ?? null]));

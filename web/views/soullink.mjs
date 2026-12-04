@@ -15,11 +15,12 @@ import { pairMate } from '/shared/pair-titles.mjs';
 import { ALL_SLOTS, MAX_PLAYERS, slotsOf, runMode, runSection, othersOf, defaultRunName } from '/shared/slots.mjs';
 import { NewTogether, TogetherJoinStep, TogetherBoard, TogetherIntro } from './playtogether.mjs';
 import { NUZLOCKE_RULES, joinNames, shinyNote } from '../lib/run.mjs';
-import { NEW_RUN_RULES } from '/shared/rules.mjs';
+import { NEW_RUN_RULES, MODE_DEFAULTS } from '/shared/rules.mjs';
+import { ChallengeModes } from './modes.mjs';
 import { suggestSlot } from '../lib/invitecode.mjs';
 import { Board, InviteBody } from './board.mjs';
 import { JoinCode } from './invitecode.mjs';
-import { NuzlockeRules, TypeHelpRule, LivesRule, SoulLinkRules, SoulLinkAuto, RulesSummary, BallsRule, LinkRules, GiftRule, RaidRules } from './nuzrules.mjs';
+import { NuzlockeRules, TypeHelpRule, SoulLinkRules, SoulLinkAuto, RulesSummary, BallsRule, LinkRules, GiftRule, RaidRules } from './nuzrules.mjs';
 import { RAID_SYSTEMS } from '/shared/live/raidhp.mjs';
 import { linkUnavailable } from '/shared/link.mjs';
 import { soulLinkRulesFrom, hostSlotOf } from '/shared/hostrules.mjs';
@@ -632,8 +633,17 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   const [typeHelp, setTypeHelp] = useState(() => from?.rules?.typeHelp !== false);
   // nothing counts before the first Poké Balls – on for a new run (a restart keeps an old run's "off")
   const [startAtBalls, setStartAtBalls] = useState(() => (typeof from?.rules?.startAtBalls === 'boolean' ? from.rules.startAtBalls : NEW_RUN_RULES.startAtBalls));
-  // the lives rule (off unless switched on; a restart keeps the old run's lives)
-  const [lives, setLives] = useState(() => ({ lives: from?.rules?.lives > 0 ? from.rules.lives : 0, livesPool: from?.rules?.livesPool === 'player' ? 'player' : 'shared' }));
+  // the challenge modes – the lives rule and the rest (shared/modes.mjs; off unless switched on; a restarted Nuzlocke
+  // keeps the old run's)
+  const [lives, setLives] = useState(() => ({
+    lives: from?.rules?.lives > 0 ? from.rules.lives : 0, livesPool: from?.rules?.livesPool === 'player' ? 'player' : 'shared',
+    ...Object.fromEntries(Object.entries(MODE_DEFAULTS).map(([k, v]) => [k, from && runMode(from) === 'nuzlocke' && from.rules?.[k] !== undefined ? from.rules[k] : v])),
+  }));
+  // (Tight caps switches level caps on – a Nuzlocke keeps them with its rules)
+  const patchSoloModes = ({ levelCaps, ...patch }) => {
+    if (levelCaps !== undefined) setNzRules((v) => ({ ...v, levelCaps }));
+    setLives((v) => ({ ...v, ...patch }));
+  };
   // a SoulLink's rules – every one of them, the host's call for everyone (shared/hostrules.mjs); a new attempt starts
   // with the old run's
   const [slRules, setSlRules] = useState(() => soulLinkRulesFrom(from && runMode(from) === 'soullink' ? from.rules : null));
@@ -719,7 +729,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   // the other title of the game's pair (HeartGold → SoulSilver): partners may play it in any run without a ROM hack –
   // randomized, they get the same settings in a world of their own
   const mate = !solo && game && !hack && !customHack && !patchId ? gameById(pairMate(game.variantOf || game.id)) : null;
-  const step = { who: 1, game: 2, randomizer: 3, rules: 4, build: 5 };
+  const step = { who: 1, game: 2, randomizer: 3, rules: 4, modes: 5, build: 6 };
   const friends = friendData?.friends || [];
   // "New SoulLink with Kim" (Friends): Kim plays the second seat
   useEffect(() => {
@@ -927,8 +937,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
       ${solo ? html`<p class="small muted">${t('new.rulesHint', 'You can change them later on the board (Rules tab).')}</p>
         <${NuzlockeRules} variant="wizard" value=${nzRules} onChange=${(patch) => setNzRules((v) => ({ ...v, ...patch }))} />
         <div class="rule-sep"><${BallsRule} value=${startAtBalls} players=${1} onChange=${setStartAtBalls} /></div>
-        <div class="rule-sep"><${TypeHelpRule} value=${typeHelp} solo=${true} onChange=${setTypeHelp} /></div>
-        <div class="rule-sep"><${LivesRule} variant="wizard" value=${lives.lives} pool=${lives.livesPool} players=${1} onChange=${(patch) => setLives((v) => ({ ...v, ...patch }))} /></div>`
+        <div class="rule-sep"><${TypeHelpRule} value=${typeHelp} solo=${true} onChange=${setTypeHelp} /></div>`
         : html`<p class="small muted">${count > 2 ? t('new.rulesHostGroup', 'You’re the host: these rules apply to all of you, and only you can change them later (board › Rules). Every change shows up in the log for everyone.')
           : t('new.rulesHost', 'You’re the host: these rules apply to both of you, and only you can change them later (board › Rules). Every change shows up in the log for both of you.')}</p>
         <${SoulLinkRules} variant="wizard" value=${slRules} onChange=${patchSl} players=${count} />
@@ -937,8 +946,18 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         <div class="rule-sep"><${GiftRule} value=${slRules} onChange=${patchSl} /></div>
         <div class="rule-sep"><${BallsRule} value=${slRules.startAtBalls} players=${count} onChange=${(v) => patchSl({ startAtBalls: v })} /></div>
         <div class="rule-sep"><${TypeHelpRule} value=${slRules.typeHelp} onChange=${(v) => patchSl({ typeHelp: v })} /></div>
-        <div class="rule-sep"><${LivesRule} variant="wizard" value=${slRules.lives} pool=${slRules.livesPool} players=${count} onChange=${patchSl} /></div>
         <div class="rule-sep stack-s"><b class="small">${t('rules.auto', 'Automatic')}</b><${SoulLinkAuto} value=${slRules} onChange=${patchSl} players=${count} /></div>`}
+    </section>
+
+    <section class="panel stack">
+      <${ChallengeModes} title=${html`<h2>${t('new.stepModes', '{n} · Challenge modes', { n: step.modes })}</h2>`}
+        intro=${solo ? t('new.modesHintSolo', 'Optional twists on top of the rules. You can change them later on the board (Rules tab).')
+          : count > 2 ? t('new.modesHintGroup', 'Optional twists on top of the rules. You set them for everyone – the others see them before joining, and only you can change them later.')
+            : names.p2.trim() ? t('new.modesHint', 'Optional twists on top of the rules. You set them for everyone – {name} sees them before joining, and only you can change them later.', { name: names.p2.trim() })
+              : t('new.modesHintAnon', 'Optional twists on top of the rules. You set them for everyone – your partner sees them before joining, and only you can change them later.')}
+        mode=${solo ? 'nuzlocke' : 'soullink'} players=${solo ? 1 : count} partner=${count === 2 ? names.p2.trim() : ''}
+        gameId=${game?.id || null} hack=${!!(hack || customHack || patchId)}
+        value=${solo ? { ...nzRules, ...lives } : slRules} onChange=${solo ? patchSoloModes : patchSl} />
     </section>
 
     <section class="panel stack">

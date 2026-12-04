@@ -26,7 +26,9 @@ import { packFormatState, packMinVersion } from '../shared/runpack.mjs';
 import { okLibraryId } from '../shared/playtogether.mjs';
 import { isHostKey, unsigned } from '../shared/hostrules.mjs';
 import { clockMinutes } from '../shared/clock.mjs';
-import { signRules, isHostComputer } from './lib/hostkey.mjs';
+import { signRules, signDraw, isHostComputer } from './lib/hostkey.mjs';
+import { isDrawKey } from '../shared/modes.mjs';
+import { wildOf } from './lib/wildtypes.mjs';
 import { myRunSlot, setMyRunSlot } from './lib/runme.mjs';
 import { shinyThreshold } from '../shared/shiny.mjs';
 import { buildRun, listRuns, readManifest, writeManifest, runDir, runPack, runSummary, trashRun, checkPack, stripLocalRules, isDiscordWebhook, mergeDocEntries, renamePlayers } from './lib/build.mjs';
@@ -76,6 +78,7 @@ export function withoutDevSwitches(env) {
 import { createPlusPack, plusRoutes } from './lib/pluspack.mjs';
 import { createPlusPreviews, servePreview } from './lib/pluspreviews.mjs';
 import { presence as presenceCounter } from './lib/presence.mjs';
+import { discordActivity } from './lib/discordactivity.mjs';
 import { createUsage } from './lib/usage.mjs';
 
 const MIME = {
@@ -512,7 +515,7 @@ export function errorBody(e) {
  * keychain a password prompt): right after listen, or – deferAccount – when the caller calls loadAccount() (the
  * desktop app: once its window is open). An account route that comes earlier starts it itself.
  */
-export function startServer({ port = 7373, host = '127.0.0.1', background = true, secureStore = null, openExternal = null, focus = () => {}, packaged = isPackagedBuild(), rendererSecret = null, deferAccount = false } = {}) {
+export function startServer({ port = 7373, host = '127.0.0.1', background = true, secureStore = null, openExternal = null, focus = () => {}, packaged = isPackagedBuild(), rendererSecret = null, deferAccount = false, discord = false } = {}) {
   // An installed app never takes the account service, a dev pack or a dev key from the environment (only development
   // and tests do) – otherwise a changed environment could send the tokens elsewhere or make the app trust another key.
   const env = packaged ? withoutDevSwitches(process.env) : process.env;
@@ -589,6 +592,11 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
   const watchStatus = (runId, manifest) => ({ ...watcher.status(runId), readable: !!parserOfRun(manifest), graveyard: isHgssRun(manifest) });
   // the anonymous "playing now" heartbeat – it reads the setting on every call, so "off" applies at once
   const playingNow = presenceCounter({ enabled: () => EDITION.presence && loadConfig().presence !== false });
+  // "Show what I'm playing on Discord" (Rich Presence over the local Discord app, server/lib/discordactivity.mjs) – same: off
+  // applies at once. Only the app itself (electron/main.mjs, `npm start`) passes `discord` – a test or a script that starts
+  // this server never touches the Discord app of the computer it runs on. souldew Renaissance: it shows the official
+  // souldew Discord application ("Playing souldew", a "Get souldew" button) – EDITION.discordActivity false: never touched.
+  const discordRpc = discordActivity({ enabled: () => loadConfig().discordActivity !== false, allowed: EDITION.discordActivity && discord === true, env });
   // the anonymous daily usage ping (server/lib/usage.mjs) – same switch; only a packaged app (or a test's mock bot) sends.
   // souldew Renaissance: EDITION.presence false → no timer, nothing sent, no usage.json
   const usagePing = createUsage({ enabled: () => loadConfig().presence !== false, allowed: EDITION.presence && (packaged || !!env.SOULDEW_LIVE_URL), env,
@@ -879,12 +887,14 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         }
       };
       const api = read('pokeapi.json');
-      overlayNames = { names: api?.names || {}, items: api?.items || {}, tables: { gen4: GEN4, loc2: read('locations_gen2_crystal.json'), loc3: read('locations_gen3.json'), loc6: read('locations_gen6.json'), loc7: read('locations_gen7.json') } };
+      overlayNames = { names: api?.names || {}, items: api?.items || {}, typeNames: api?.typeNames || {}, tables: { gen4: GEN4, loc2: read('locations_gen2_crystal.json'), loc3: read('locations_gen3.json'), loc6: read('locations_gen6.json'), loc7: read('locations_gen7.json') } };
     }
     const list = overlayNames.names[lang] || overlayNames.names.en || [];
     const items = overlayNames.items;
     return {
       lang, tables: overlayNames.tables, speciesName: (id) => list[id] || overlayNames.names.en?.[id] || `#${id}`,
+      // a type's name (the type lottery's draw)
+      typeName: (k) => overlayNames.typeNames[lang]?.[k] || overlayNames.typeNames.en?.[k] || null,
       // the game's item ID → its name (Gen 3–5 tables; Gen 1/2 items have no table)
       itemName: (id, gen) => {
         const key = items[`gen${gen}`]?.[id];
@@ -1142,6 +1152,10 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         handheld: cleanHandheld(config.handheld),
         favourites: cleanFavourites(config.favourites),
         presence: EDITION.presence && config.presence !== false,
+        // Settings › Online › Discord: "Show what I'm playing on Discord" and its "Show the area" (both on unless switched off;
+        // souldew Renaissance: never without EDITION.discordActivity – the page then sends nothing)
+        discordActivity: EDITION.discordActivity && config.discordActivity !== false,
+        discordArea: config.discordArea !== false,
         // Settings › About "Check for updates automatically" – the desktop app's updater reads it (electron/updater.mjs)
         updateCheck: config.updateCheck !== false,
         // the "What's new" cards after an update to a new major version ('3.0'), until closed (server/lib/upgrade.mjs)
@@ -1163,6 +1177,8 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff']) {
       if (k in body) allowed[k] = body[k];
     }
+    // Discord Rich Presence (server/lib/discordactivity.mjs): on unless switched off
+    for (const k of ['discordActivity', 'discordArea']) if (k in body) allowed[k] = body[k] !== false;
     // the "What's new" cards: the page can only close them (the server opens them, server/lib/upgrade.mjs)
     if ('whatsNew' in allowed && allowed.whatsNew !== null) delete allowed.whatsNew;
     // the interface size (shared/uiscale.mjs; electron/main.mjs reads it for the window) and its one-time hint on a big screen
@@ -1234,6 +1250,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     }
     const saved = saveConfig(allowed);
     if (allowed.presence === false) playingNow.stop().catch(() => {}); // switched off: the bot forgets this game right away
+    if (allowed.discordActivity === false) discordRpc.clear(); // switched off: Discord stops showing it right away
     if ('lastRun' in allowed) followCheck(); // another run opened in the app: the overlays that follow it switch
     return saved;
   });
@@ -1553,6 +1570,26 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     writeManifest(manifest);
     pushOverlay(m[1]);
     return { rules: signed, host: manifest.host, hostKey: manifest.hostKey };
+  });
+
+  // A random draw of the challenge modes (shared/modes.mjs: the roulette, the bomb, the type lottery, Random link) –
+  // the host's computer draws, this signs it with the run's key like the rules (403 elsewhere). body: { key: the doc
+  // key (draw:…), value, after: the newest doc timestamp the app has seen } → the signed value, written at its `rev`.
+  route('POST', /^\/api\/runs\/([a-f0-9]{8})\/draw$/, async (req, m) => {
+    const manifest = readManifest(m[1]);
+    if (!manifest) throw httpError(404, 'Run not found', 'runNotFound');
+    const body = await readBody(req);
+    const v = body.value;
+    if (!isDrawKey(body.key) || !v || typeof v !== 'object' || Array.isArray(v) || JSON.stringify(v).length > 8000) throw httpError(400, 'Invalid draw', 'badDraw');
+    return { key: body.key, value: signDraw(manifest, body.key, v, { after: Number(body.after) || 0 }) };
+  });
+
+  // The wild encounters of a player's game built on this computer (the Type lottery, server/lib/wildtypes.mjs) – null
+  // when it isn't here or can't be read.
+  route('GET', /^\/api\/runs\/([a-f0-9]{8})\/wild\/(p[1-8])$/, async (req, m) => {
+    const manifest = readManifest(m[1]);
+    if (!manifest) throw httpError(404, 'Run not found', 'runNotFound');
+    return wildOf(manifest, m[2]);
   });
 
   route('GET', /^\/api\/runs\/([a-f0-9]{8})\/data\/(p[1-8])$/, (req, m) => {
@@ -2275,6 +2312,10 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     const body = await readBody(req);
     return body?.playing === false ? { sent: await playingNow.stop() } : playingNow.beat(body);
   });
+
+  // ---- "Show what I'm playing on Discord" (server/lib/discordactivity.mjs): the page's texts on every change and once a
+  // minute – to the Discord app on this computer only (its local socket), with the setting on
+  route('POST', /^\/api\/discord\/activity$/, async (req) => discordRpc.report(await readBody(req)));
 
   // ---- "Share to Discord" (Live runs, server/lib/liveruns.mjs): the token stays here, the page gets the outcome ----
   route('GET', /^\/api\/liveruns$/, (req, m, url) => (url.searchParams.get('check') === '1' ? liveRuns.status() : liveRuns.publicState()));

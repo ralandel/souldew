@@ -10,6 +10,7 @@ import { t } from '../lib/i18n.mjs';
 import { restartRun, mySlotIn } from '../lib/restart.mjs';
 import { api } from '../lib/api.mjs';
 import { ShareButton, HallOfFame } from './liveshare.mjs';
+import { BlameCard } from './modes.mjs';
 import { IntroSaveOption, useIntroSave } from './introsave.mjs';
 import { endEvent } from '../lib/liveshare.mjs';
 import { numberedName, baseName, newAttempt, restartPlan, RESTART_KEY, CLAIM_TTL } from '/shared/restart.mjs';
@@ -206,6 +207,17 @@ function livesOverText(doc, manifest, status, me, who) {
   return status.by === me ? t('over.livesMine', 'You have no lives left – the run is over for everyone.') : t('over.livesOther', '{name} has no lives left – the run is over for everyone.', { name: who });
 }
 
+/** A challenge mode ended the run (shared/modes.mjs): the roulette's pick fell, a faint in a boss battle, the bomb. */
+function modeOverText(status, solo, me, who) {
+  const mine = status.by === me;
+  if (status.reason === 'roulette') return solo ? t('over.rouletteSolo', 'The roulette’s pick fell – the Nuzlocke is over.')
+    : mine ? t('over.rouletteMine', 'Your Pokémon was the roulette’s pick – the run is over for everyone.') : t('over.rouletteOther', '{name}’s Pokémon was the roulette’s pick – the run is over for everyone.', { name: who });
+  if (status.reason === 'boss') return solo ? t('over.bossSolo', 'A Pokémon fainted in a boss battle – sudden death, the Nuzlocke is over.')
+    : mine ? t('over.bossMine', 'Your Pokémon fainted in a boss battle – sudden death for everyone.') : t('over.bossOther', '{name}’s Pokémon fainted in a boss battle – sudden death for everyone.', { name: who });
+  return solo ? t('over.bombSolo', 'The bomb went off – the Nuzlocke is over.')
+    : mine ? t('over.bombMine', 'The bomb went off on your Pokémon – the run is over for everyone.') : t('over.bombOther', 'The bomb went off on {name}’s Pokémon – the run is over for everyone.', { name: who });
+}
+
 /**
  * The run just ended (a team wiped – in a Nuzlocke a blackout or a death in a deathless run –, or someone marked
  * it failed / won): a notice for every player with the next steps – a new attempt, the board, or (if it was a
@@ -228,6 +240,7 @@ export function RunOverNotice({ status, onClose }) {
     : n > 2 ? t('over.wonTextGroup', 'Champion beaten – congratulations to all of you!') : t('over.wonText', 'Champion beaten – congratulations to both of you!'))
     : !status.auto ? (status.by === me ? t('over.failedMine', 'You ended the run as failed.') : t('over.failedText', '{name} ended the run as failed.', { name: who }))
       : status.reason === 'lives' ? livesOverText(doc, manifest, status, me, who)
+      : ['roulette', 'boss', 'bomb'].includes(status.reason) ? modeOverText(status, solo, me, who)
       : solo ? (status.reason === 'deathless' ? t('over.deathlessSolo', 'A Pokémon died – in a deathless run that ends the Nuzlocke.')
         : t('over.blackoutSolo', 'Your team blacked out – the Nuzlocke is over.'))
         : status.by === me ? (n > 2 ? t('over.wipedMineGroup', 'Your team blacked out – the run is over for everyone.') : t('over.wipedMine', 'Your whole team is down – the SoulLink is over.'))
@@ -251,6 +264,7 @@ export function RunOverNotice({ status, onClose }) {
         st.bossesBeaten != null ? t('over.bosses', 'Bosses beaten: {n}', { n: st.bossesBeaten }) : null,
         killer ? t('over.deadliest', 'Deadliest opponent: {name} ({n}×)', { name: speciesName(killer.species), n: killer.kills }) : null,
       ].filter(Boolean).join(' · ')}</p>`}
+      ${!solo && n > 1 && html`<${BlameCard} />`}
       ${!won && html`<p class="small faint">${t('over.stopped', 'Tracking is stopped – nothing is recorded anymore until you start a new attempt or play on.')}</p>`}
       ${won && html`<${HallOfFame} status=${status} onLeave=${onClose} />`}
     </div>
