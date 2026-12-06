@@ -13,6 +13,23 @@
   checks are counted as daily totals only (version, system, processor, whether it was the check at start) – no IP, no
   id. The privacy policy describes both.
 
+- **"Checked in this game" or "Recognised, not checked yet".** The library now says per game which of the things souldew
+  reads were seen working in that very game (the test matrix in docs/TESTED_GAMES.md) and which it recognises but
+  nobody has seen it read there yet. No new badges – two short lines.
+- **Never wrong, only unsure.** Every reading checks itself while you play: Game Boy teams get every stat recalculated
+  from base stats, DVs and stat experience, from Gen 3 on every Pokémon passes its checksum, the place must be one of the
+  ROM's own maps. When the checks keep failing, nothing is counted and the play view says "Not sure – please enter it by
+  hand" (the reason goes into the diagnostics). It costs a few microseconds per read.
+- **Game Boy games in other languages are no longer read with the English addresses unchecked.** A German Red is "POKEMON
+  RED" like the English one; souldew now tells them apart by the cart's region, checksum and the catalog, reads another
+  language only with the addresses its own code confirms (no cheats there) and never reads a Japanese cart with an
+  English table.
+- **Sun/Moon and Ultra Sun/Ultra Moon: the team is searched for when it isn't where version 1.0 keeps it** (update 1.2),
+  as X/Y and Omega Ruby/Alpha Sapphire already were. Not tried in a real game yet – built and tested from the game's
+  data format.
+- German Ruby/Sapphire: badges and level caps are read. Korean Black/White and Black 2/White 2 get their curated level
+  caps.
+
 ## 3.2.2
 
 - **X/Y and Omega Ruby/Alpha Sapphire: catches are counted again** (ticket #98, thanks to players on Discord). For some

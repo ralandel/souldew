@@ -599,9 +599,28 @@ test('Gen 3 badges: SaveBlock1\'s badge flags, trusted only while "has a Pokémo
   tid(0x11112222);
   assert.equal(readLiveParty(fr, read, T, {}).badges, undefined, 'SaveBlock2 of another trainer: not this game\'s save blocks');
   tid(0x0a0b0c0d);
-  // German Ruby/Sapphire keep their RAM elsewhere (unchecked): no badges
+  // German Ruby/Sapphire (3.2.3): their team 0x10 further on, their save blocks where the English games keep them (the
+  // ROMs' code names gSaveBlock1 0x02025734 and gSaveBlock2 0x02024EA4 as often): badges read – the trainer must own the team
   const rde = findEntry(addresses, { platform: 'gba', code: 'AXVD' });
-  assert.equal(readLiveParty({ ...rde, partyAddr: fr.partyAddr, partyCountAddr: fr.partyCountAddr }, read, T, {}).badges, undefined);
+  const RS1 = 0x02025734;
+  const RS2 = 0x02024ea4;
+  put(parseInt(rde.partyCountAddr, 16), [1]);
+  put(parseInt(rde.partyAddr, 16), [...pk3({ internal: 4, level: 14, hp: 30, maxHp: 39 })]);
+  const rtid = (v) => {
+    const b = new Uint8Array(4);
+    put32(b, 0, v);
+    put(RS2 + 0x0a, [...b]);
+  };
+  rtid(0x0a0b0c0d);
+  const rflag = (f) => mem.set(RS1 + 0x1220 + (f >> 3), (mem.get(RS1 + 0x1220 + (f >> 3)) || 0) | (1 << (f & 7)));
+  rflag(0x807); // Stone Badge
+  rflag(0x808); // Knuckle Badge
+  assert.equal(readLiveParty(rde, read, T, {}).badges, undefined, 'no FLAG_SYS_POKEMON_GET (0x800): not the flag array');
+  rflag(0x800);
+  assert.equal(readLiveParty(rde, read, T, {}).badges, 2);
+  assert.equal(readLiveParty(findEntry(addresses, { platform: 'gba', code: 'AXPD' }), read, T, {}).badges, 2, 'German Sapphire alike');
+  rtid(0x11112222);
+  assert.equal(readLiveParty(rde, read, T, {}).badges, undefined, 'another trainer\'s save: no badges');
   // a hack whose leaders' scripts set other flags (romcaps.mjs badgeFlags)
   for (const f of [0x900, 0x901]) flag(f);
   flag(0x908);

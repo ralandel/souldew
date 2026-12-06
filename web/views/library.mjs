@@ -5,7 +5,9 @@ import { t, currentLang } from '../lib/i18n.mjs';
 import { api, events } from '../lib/api.mjs';
 import { serverErrorText } from '../lib/errors.mjs';
 import { catalog, gameTitle, patchFits } from '../lib/data.mjs';
-import { romFeatures, FEATURES } from '/shared/live/features.mjs';
+import { romFeatures, featureConfidence, FEATURES } from '/shared/live/features.mjs';
+import { featureLabel, confidenceGroups } from './confidence.mjs';
+import { verifiedTable } from '../lib/livecheck.mjs';
 import { gymCapsFamily } from '/shared/routes.mjs';
 import { FirstSteps } from './firststeps.mjs';
 import { HandheldTile } from './handheldtile.mjs';
@@ -764,33 +766,37 @@ export function ReadsLine({ src, gameId = null, hackId = null }) {
     if (!src) return undefined;
     ADDRESSES ||= fetch('/shared/data/addresses.json').then((r) => r.json()).catch(() => null);
     const rd = fetch(`/api/rom/locations?src=${encodeURIComponent(src)}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
-    Promise.all([rd, ADDRESSES]).then(([d, addr]) => {
+    Promise.all([rd, ADDRESSES, verifiedTable()]).then(([d, addr, verified]) => {
       if (!on) return;
       if (!d?.header || !addr) return setSt({ state: 'unknown', f: null });
       // (HeartGold/SoulSilver: the unmodified game and Definitive HG – another hack on it has trainers of its own)
       const hg = /^IP[KG]/.test(String(d.header.code || '')) && (!!d.vanilla || hackId === 'definitive-heartgold');
       const curatedCaps = hg || ((!!d.vanilla || d.header.system === '3ds') && !!gymCapsFamily(gameId || ''));
-      setSt({ state: 'ok', f: romFeatures(d, addr, { curatedCaps }) });
+      setSt({ state: 'ok', f: romFeatures(d, addr, { curatedCaps }), conf: featureConfidence(d, addr, { curatedCaps, verified, hackId }) });
     }, () => on && setSt({ state: 'error', f: null }));
     return () => {
       on = false;
     };
-  }, [src, gameId]);
+  }, [src, gameId, hackId]);
   if (!src) return null;
   const f = st.f;
-  const label = {
-    party: t('reads.party', 'team'), items: t('reads.items', 'held items'), moves: t('reads.moves', 'moves'), location: t('reads.location', 'place'),
-    battle: t('reads.battle', 'battles'), catch: t('reads.catch', 'catches'), types: t('reads.types', 'types and matchups'), caps: t('reads.caps', 'level caps'),
-  };
-  const yes = f ? FEATURES.filter((k) => f[k] === 'yes').map((k) => label[k]) : [];
-  if (f?.types === 'partial') yes.push(t('reads.typesOnly', 'types (no matchups)'));
-  const no = f ? FEATURES.filter((k) => f[k] === 'no').map((k) => label[k]) : [];
+  // (types read without their matchups: named so)
+  const name = (k) => (k === 'types' && f?.types === 'partial' ? t('reads.typesOnly', 'types (no matchups)') : featureLabel(k));
+  // what souldew reads, in two calm lines: what was seen working in this very game ("checked" – shared/data/verified.json)
+  // and what it recognises but nobody has seen it read here yet (shared/live/features.mjs featureConfidence)
+  const g = st.conf ? confidenceGroups(st.conf) : null;
+  const checked = g ? g.checked.map(name) : [];
+  const recognised = g ? g.recognised.map(name) : [];
+  const no = f ? FEATURES.filter((k) => f[k] === 'no').map(featureLabel) : [];
+  const yes = checked.length + recognised.length > 0;
   const body = st.state === 'checking' ? html`<span class="muted small">${t('reads.checking', 'Checking the ROM …')}</span>`
     : st.state === 'error' ? html`<span class="muted small">${t('reads.error', 'Couldn’t check this ROM – what souldew reads shows once the game runs.')}</span>`
       : st.state === 'unknown' ? html`<span class="muted small">${t('reads.unknown', 'Not known yet – what souldew reads shows once the game runs.')}</span>`
-        : yes.length ? yes.join(' · ') : html`<span class="muted">${t('reads.nothing', 'Nothing live – enter catches by hand')}</span>`;
+        : !yes ? html`<span class="muted">${t('reads.nothing', 'Nothing live – enter catches by hand')}</span>`
+          : html`${checked.length > 0 && html`<div class="reads-group"><span class="reads-kind">${t('reads.checked', 'Checked in this game')}</span> ${checked.join(' · ')}</div>`}
+            ${recognised.length > 0 && html`<div class="reads-group"><span class="reads-kind">${t('reads.recognised', 'Recognised, not checked yet')}</span> <span class="muted">${recognised.join(' · ')}</span></div>`}`;
   return html`<dt>${t('reads.title', 'souldew reads')}</dt><dd class="reads-line">${body}
-    ${f && no.length > 0 && yes.length > 0 && html`<div class="small muted">${t('reads.not', 'Not for this game: {list} – hidden rather than guessed.', { list: no.join(', ') })}</div>`}</dd>`;
+    ${f && no.length > 0 && yes && html`<div class="small muted">${t('reads.not', 'Not for this game: {list} – hidden rather than guessed.', { list: no.join(', ') })}</div>`}</dd>`;
 }
 
 // How far souldew reads a ROM hack live (catalog `live`, docs/TESTED_GAMES.md) and what to know about it (`liveNote`).

@@ -18,6 +18,7 @@
 // Garbage in RAM (a hack with another layout) gives null, never throws.
 
 import { shiftEntry } from './romwram.mjs';
+import { noteCheck } from './selfcheck.mjs';
 import { baseCodeOf } from '../hackprofiles.mjs';
 
 const hex = (v) => (typeof v === 'string' ? parseInt(v, 16) : Number(v));
@@ -29,8 +30,10 @@ const ok = (b, n) => !!b && typeof b.length === 'number' && b.length >= n;
 export function mapEntryFor(maps, entry) {
   const id = typeof entry === 'string' ? entry : entry?.id;
   if (!id || !maps?.games) return null;
-  // ids like "heartgold_us~IPKD" are another language found by scanning: its addresses are unknown
-  const m = maps.games[id] || null;
+  // ids like "heartgold_us~IPKD" are another language found by scanning: its addresses are unknown. A Game Boy cart of
+  // another language ("gold_us~de" – parse.mjs findGbEntry) has the English game's maps; its addresses are the ones its
+  // code confirmed (romwram.mjs gbLiveEntry: entry.wram), and the copy of the map header is checked against the ROM's
+  const m = maps.games[id] || (entry?.gen <= 2 && entry?.lang ? maps.games[id.replace(/~.*$/, '')] : null) || null;
   // a Game Boy hack whose variables moved (shared/live/romwram.mjs: the entry carries the shift)
   return m && entry?.wram ? shiftEntry(m, entry.wram) : m;
 }
@@ -153,10 +156,15 @@ function gbHeaderCopy(read, idx, fixed, st) {
   for (let o = pre; o + idx.span <= GB_WRAM_LEN; o++) {
     const maps = gbHeaderMaps(idx, ram, o);
     if (!maps) continue;
-    if (hit) return null; // two copies: neither is trusted
+    if (hit) {
+      noteCheck(st, 'location', false, 'mapHeader'); // two copies: neither is trusted
+      return null;
+    }
     hit = { at: GB_WRAM + o, maps, cur: pre ? ram[o - pre] : null };
   }
   if (hit) st.gbHeaderAt = hit.at;
+  // (the whole WRAM searched: no copy of one of the ROM's map headers – the self-check's place check, selfcheck.mjs)
+  else noteCheck(st, 'location', false, 'mapHeader');
   return hit;
 }
 
@@ -171,6 +179,7 @@ function readGen1(m, read, maps, entry, ctx = {}) {
   const idx = ctx.gbMaps?.gen === 1 ? gbIndex(ctx.gbMaps) : null;
   if (idx) {
     const c = gbHeaderCopy(read, idx, m.headerAddr ? hex(m.headerAddr) : hex(m.curMapAddr) + GEN1_CUR_MAP, ctx.state || null);
+    if (c) noteCheck(ctx.state, 'location', true);
     const room = c && linkMapOf(c, GEN1_LINK);
     if (room != null) return linkRoom(GEN1_LINK[room], room);
     return c ? gbPlace(1, c.maps, table, c.cur) : null;
@@ -188,6 +197,7 @@ function readGen2(m, read, maps, entry, ctx = {}) {
   const idx = ctx.gbMaps?.gen === 2 ? gbIndex(ctx.gbMaps) : null;
   if (idx && m.headerAddr) {
     const c = gbHeaderCopy(read, idx, hex(m.headerAddr), ctx.state || null);
+    if (c) noteCheck(ctx.state, 'location', true);
     const room = c && linkMapOf(c, GEN2_LINK);
     if (room != null) return linkRoom(GEN2_LINK[room], room);
     return c ? gbPlace(2, c.maps, table, null) : null;
@@ -238,7 +248,11 @@ function readGen3(m, read, maps, entry, ctx = {}) {
   // gMapHeader is a copy of the current map's header in the ROM (romloc.mjs gen3MapHeaders): with the ROM's headers
   // at hand, a copy whose events and section aren't one of its maps' – another language's RAM, a hack's – is no place
   const idx = ctx.rom?.gen === 3 ? gen3Index(ctx.rom) : null;
-  if (idx && idx.get(events) !== sec) return null;
+  if (idx && idx.get(events) !== sec) {
+    noteCheck(ctx.state, 'location', false, 'mapHeader');
+    return null;
+  }
+  if (idx) noteCheck(ctx.state, 'location', true);
   // 0xD5+ = MAPSEC_NONE / dynamic (Emerald), 0xC5+ in FireRed/LeafGreen are special sections
   return sec < 0xd5 ? { id: sec, map: sec } : null;
 }

@@ -251,7 +251,8 @@ export function trialsPassed(family, zCrystals) {
 export const capsByTrials = (family) => !!GYM_CAPS[family]?.trials;
 
 export function gymCapsFamily(gameId = '') {
-  const id = String(gameId).replace(/-(de|jp|fr|es|it)$/, '');
+  // (a catalog game of another release: "pokemon-black-kr", "pokemon-platinum-eu" – the same curated caps)
+  const id = String(gameId).replace(/-(de|jp|fr|es|it|kr|eu)$/, '');
   return {
     'pokemon-red': 'rb', 'pokemon-blue': 'rb', 'pokemon-green': 'rb', 'pokemon-yellow': 'yellow', 'pokemon-gold': 'gs', 'pokemon-silver': 'gs', 'pokemon-crystal': 'crystal',
     'pokemon-black': 'bw', 'pokemon-white': 'bw', 'pokemon-black-2': 'b2w2', 'pokemon-white-2': 'b2w2',

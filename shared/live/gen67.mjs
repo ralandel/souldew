@@ -279,18 +279,55 @@ export function scanPartyObjects(addr, b, gen) {
   return out;
 }
 
+// ---- Gen 7: the party object in front of the slots ---------------------------------------------------------------
+// Sun/Moon and Ultra Sun/Ultra Moon keep the team in the same objects (checked live in Sun 1.0 and Ultra Moon 1.0 – see
+// orderedSlots): six pointers at the Pokémon objects 0x8C before the first slot, the count after them, each object
+// pointing at its own slot's box data and party stats. Whether a Gen 7 game also writes Gen 6's tail (u32 6, u32 count
+// behind the slots) wasn't measured – the search takes either. A pointer that points 0x40 before one of the six slots
+// that follow it is rare enough to check first; the slots are decrypted only behind one (PK7: Gen 6's checksum).
+// NOT CHECKED IN A REAL GAME (no 3DS ROM at hand when it was written): only with memory images built from the struct
+// format (test/gen67.test.mjs) – the update 1.2 addresses of Sun/Moon and Ultra Sun/Ultra Moon aren't in addresses.json,
+// so this search is what finds their party.
+
+/** The team of a party object whose six pointers stand at `o` in `b` (read at `addr`) – or null. */
+export function headedPartyAt(addr, b, o, gen) {
+  if (!b || o < 0 || o + PARTY_LEAD + PARTY_BYTES > b.length) return null;
+  const slot0 = (addr + o + PARTY_LEAD) >>> 0;
+  const ord = orderedSlots(b.subarray(o, o + PARTY_LEAD + PARTY_BYTES), slot0);
+  if (!ord || ord.count < 1) return null;
+  const party = partyFromRegion(ord.region, gen);
+  return party && party.length === ord.count ? party : null;
+}
+
+/** The party objects found by their pointers in one window of memory (`b` read at `addr`) → [{ addr, party }]. */
+export function scanHeadedParties(addr, b, gen) {
+  const out = [];
+  if (!b) return out;
+  for (let o = 0; o + PARTY_LEAD + PARTY_BYTES <= b.length; o += 4) {
+    // (the first pointer: one of the six Pokémon objects right behind it – a subtraction and a compare per word)
+    const off = u32(b, o) - ((addr + o + PARTY_LEAD - MON_HEAD) >>> 0);
+    if (off < 0 || off > 5 * SLOT_STRIDE || off % SLOT_STRIDE) continue;
+    const party = headedPartyAt(addr, b, o, gen);
+    if (party) out.push({ addr: (addr + o + PARTY_LEAD) >>> 0, party });
+  }
+  return out;
+}
+
 const PARTY_WINDOW = 0x10000;
-const PARTY_STEP = PARTY_WINDOW - 0x1000; // (a party object is 0xB60 bytes: every one lies whole in some window)
+const PARTY_STEP = PARTY_WINDOW - 0x1000; // (a party object is 0xBE4 bytes with its pointers: every one lies whole in some window)
 const PARTY_PER_ROUND = 5; // windows per read (the player watches 16 regions at most: the game's own, the bag and the party found)
 /** Gen 6's application heap, where the party lives (Omega Ruby 1.0 uses up to ~0x08E00000). */
 const HEAP6 = [0x08000000, 0x09000000];
+/** Gen 7's: around the known parties of Sun/Moon 1.0 (0x34195E10) and Ultra Sun/Ultra Moon 1.0 (0x33F7FA44). */
+const HEAP7 = [0x33000000, 0x35000000];
 
 /** The windows to read for the search, the ones next to the known addresses first, in rounds. */
 export function ctrPartyPlan(entry) {
-  if (entry?.gen !== 6) return [];
+  const heap = entry?.gen === 6 ? HEAP6 : entry?.gen === 7 ? HEAP7 : null;
+  if (!heap) return [];
   const known = (entry.partyAddrs || []).map((a) => hex(a.addr ?? a)).filter(Boolean);
   const wins = [];
-  for (let w = HEAP6[0]; w < HEAP6[1]; w += PARTY_STEP) wins.push(w);
+  for (let w = heap[0]; w < heap[1]; w += PARTY_STEP) wins.push(w);
   const dist = (w) => (known.length ? Math.min(...known.map((k) => Math.abs(w + PARTY_WINDOW / 2 - k))) : 0);
   wins.sort((x, y) => dist(x) - dist(y) || x - y);
   const rounds = [];
@@ -301,7 +338,7 @@ export function ctrPartyPlan(entry) {
 const tidSid = (m) => String(m?.key || '').split('-').slice(1).join('-');
 
 /**
- * Search a Gen 6 game's heap for its party object (when no known address holds the team, or to make sure the one read
+ * Search a Gen 6 or Gen 7 game's heap for its party object (when no known address holds the team, or to make sure the one read
  * is the game's own). `mem.watch(regions, key)` lets the 3DS player read more memory and resolves once it has; the found
  * party stays watched (key 'party'). Only party objects of the team's trainer count when a team is known (`team` – the
  * game builds other parties for battles), and only when exactly one of them lies away from the known addresses: kept as
@@ -310,7 +347,7 @@ const tidSid = (m) => String(m?.key || '').split('-').slice(1).join('-');
  * → { found: hex | null, why?, windows, candidates } for the diagnostics.
  */
 export function locateCtrParty(entry, mem, state, { team = null } = {}) {
-  if (entry?.gen !== 6 || typeof mem?.watch !== 'function' || !state) return Promise.resolve(null);
+  if ((entry?.gen !== 6 && entry?.gen !== 7) || typeof mem?.watch !== 'function' || !state) return Promise.resolve(null);
   if (state.g67Search) return state.g67Search;
   const run = async () => {
     const hits = new Map(); // addr → party
@@ -326,6 +363,8 @@ export function locateCtrParty(entry, mem, state, { team = null } = {}) {
         if (!b) continue; // (not mapped)
         windows++;
         for (const h of scanPartyObjects(w.addr, b, entry.gen)) hits.set(h.addr, h.party);
+        // (Gen 7: by the party object's pointers too – see headedPartyAt)
+        if (entry.gen === 7) for (const h of scanHeadedParties(w.addr, b, entry.gen)) hits.set(h.addr, h.party);
       }
     }
     await mem.watch([], 'partySearch');
@@ -341,7 +380,9 @@ export function locateCtrParty(entry, mem, state, { team = null } = {}) {
     if (other.length !== 1) return { found: null, why: why || (other.length ? 'ambiguous' : 'none'), ...done };
     const [addr] = other[0];
     state.g67Extra = [{ addr: name(addr), version: null, found: true }];
-    await mem.watch([{ addr, len: PARTY_BYTES, name: 'party' }], 'party');
+    // (Gen 7: with the party object in front – the slots are read in the game's order, as at the known addresses)
+    const lead = entry.gen === 7 ? PARTY_LEAD : 0;
+    await mem.watch([{ addr: addr - lead, len: lead + PARTY_BYTES, name: 'party' }], 'party');
     return { found: name(addr), ...(mine.length > 1 ? { alongside: mine.length - 1 } : {}), ...done };
   };
   state.g67Search = run().finally(() => {

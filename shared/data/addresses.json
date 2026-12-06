@@ -11,7 +11,10 @@
     "title": "POKEMON RED",
     "titleOffset": "0x134",
     "maskRomVersionOffset": "0x14C",
-    "maskRomVersion": 0
+    "maskRomVersion": 0,
+    "globalChecksumOffset": "0x14E",
+    "globalChecksum": ["0x91E6"],
+    "globalChecksumNote": "the English (USA, Europe) cart: a German, French, Italian or Spanish one has the same title and region – read only with what its code confirms (parse.mjs findGbEntry, romwram.mjs gbConfirm)"
    },
    "memory": {
     "region": "WRAM",
@@ -120,7 +123,10 @@
    "match": {
     "title": "POKEMON BLUE",
     "titleOffset": "0x134",
-    "maskRomVersion": 0
+    "maskRomVersion": 0,
+    "globalChecksumOffset": "0x14E",
+    "globalChecksum": ["0x9D0A"],
+    "globalChecksumNote": "the English (USA, Europe) cart: a German, French, Italian or Spanish one has the same title and region – read only with what its code confirms (parse.mjs findGbEntry, romwram.mjs gbConfirm)"
    },
    "memory": {
     "region": "WRAM",
@@ -229,7 +235,10 @@
    "match": {
     "title": "POKEMON YELLOW",
     "titleOffset": "0x134",
-    "maskRomVersion": 0
+    "maskRomVersion": 0,
+    "globalChecksumOffset": "0x14E",
+    "globalChecksum": ["0x047C"],
+    "globalChecksumNote": "the English (USA, Europe) cart: a German, French, Italian or Spanish one has the same title and region – read only with what its code confirms (parse.mjs findGbEntry, romwram.mjs gbConfirm)"
    },
    "memory": {
     "region": "WRAM",
@@ -2185,7 +2194,7 @@
     "monsOffsetFromSaveDataPtr": "0x4EA98",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "xMAP + ROM bytes (pointer); PKHeX (offsets); runtime not tested",
+   "verified": "xMAP + ROM bytes (pointer); PKHeX (offsets); runtime-checked in HeartGold (USA) from a player's save: team and place sign (docs/TESTED_GAMES.md, 2.5.0); the battle flag and battlers in HeartGold and Definitive HeartGold (see inBattle, battleMons)",
    "badges": {
     "generalOffsetFromSaveBase": "0x10",
     "trainerOffset": "0x64",
@@ -2308,7 +2317,7 @@
     "monsOffsetFromSaveDataPtr": "0x4EA98",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "xMAP (pointer); PKHeX (offsets); runtime not tested",
+   "verified": "xMAP (pointer); PKHeX (offsets); runtime: the cheats in SoulSilver (USA) from a save (docs/TESTED_GAMES.md, the cheats menu) – the team itself not checked on its own in SoulSilver",
    "badges": {
     "generalOffsetFromSaveBase": "0x10",
     "trainerOffset": "0x64",
@@ -2431,7 +2440,7 @@
     "monsOffsetFromSaveDataPtr": "0x4B8AC",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "xMAP (pointer); PKHeX (offsets); runtime not tested",
+   "verified": "xMAP (pointer); PKHeX (offsets); runtime-checked in Platinum (USA, CPUE) by the ROM matrix: team, place, battle, catch, level cap (docs/TESTED_GAMES.md)",
    "battleActive": {
     "pidOffsetFromSaveBase": "0x47620",
     "source": "NDS-Ironmon-Tracker constants/MemoryAddresses.lua playerBattleMonPID (offset from *(*(0x02000BA8)+0x20), the saveData pointer) + BattleHandlerGen4.lua _getBattleMonPID (community) – Platinum value, not checked against a decomp.",
@@ -2533,13 +2542,14 @@
      "0x2100",
      "0x2101"
     ],
-    "source": "NDS-Ironmon-Tracker (community, unverified)"
+    "source": "NDS-Ironmon-Tracker (community, unverified)",
+    "note": "not checked in Diamond itself – Pearl's flag at this very address was (pearl_us inBattle.verified; Pearl keeps its RAM where Diamond does), so it is left unverified here"
    },
    "liveBattleParty": {
     "monsOffsetFromSaveDataPtr": "0x4C7D8",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "inferred; runtime not tested",
+   "verified": "inferred; Diamond (USA) itself only up to its first team (the cheats run, docs/TESTED_GAMES.md). Pearl keeps its RAM at the same addresses (compatibility audit 2026-12-06: every address ported from Platinum came out equal for both) and was checked live – see pearl_us",
    "battleActive": {
     "pidOffsetFromSaveBase": "0x485E8",
     "source": "NDS-Ironmon-Tracker constants/MemoryAddresses.lua playerBattleMonPID (offset from *(*(0x02000B70)+0x20), the saveData pointer) + BattleHandlerGen4.lua _getBattleMonPID (community) – Diamond/Pearl value, not checked against a decomp.",
@@ -2613,7 +2623,7 @@
     "monsOffsetFromSaveDataPtr": "0x4C7D8",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "inferred; runtime not tested",
+   "verified": "inferred; runtime-checked in Pearl (USA, APAE): the ROM matrix (team, place, battle, catch, level cap – docs/TESTED_GAMES.md) and played live in 3.2.3 (compatibility audit 2026-12-06)",
    "battleActive": {
     "pidOffsetFromSaveBase": "0x485E8",
     "source": "NDS-Ironmon-Tracker constants/MemoryAddresses.lua playerBattleMonPID (offset from *(*(0x02000B70)+0x20), the saveData pointer) + BattleHandlerGen4.lua _getBattleMonPID (community) – Diamond/Pearl value, not checked against a decomp.",
@@ -2679,7 +2689,7 @@
     "monsAddr": "0x0226A794",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "community only; no decomp/symbols for Gen 5",
+   "verified": "community only; no decomp/symbols for Gen 5 – runtime-checked by the ROM matrix in the US/EU cart: team, place, battle, catch, level cap (docs/TESTED_GAMES.md)",
    "battleActive": {
     "pidAddr": "0x022A7E14",
     "source": "NDS-Ironmon-Tracker constants/MemoryAddresses.lua BLACK playerBattleMonPID 0x2A7E14 (community, static)",
@@ -2740,7 +2750,7 @@
     "monsAddr": "0x0226A7B4",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "community only; no decomp/symbols for Gen 5",
+   "verified": "community only; no decomp/symbols for Gen 5 – runtime-checked by the ROM matrix in the US/EU cart: team, place, battle, catch, level cap (docs/TESTED_GAMES.md)",
    "battleActive": {
     "pidAddr": "0x022A7E34",
     "source": "NDS-Ironmon-Tracker constants/MemoryAddresses.lua WHITE playerBattleMonPID 0x2A7E14 + 0x20 (community, static)",
@@ -2803,7 +2813,7 @@
     "monsOffsetFromPtr": "0x53610",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "community only; no decomp/symbols for Gen 5"
+   "verified": "community only; no decomp/symbols for Gen 5 – runtime-checked by the ROM matrix in the US/EU cart: team, place, battle, catch, level cap (docs/TESTED_GAMES.md)"
   },
   {
    "id": "white2_us",
@@ -2857,7 +2867,7 @@
     "monsOffsetFromPtr": "0x53610",
     "source": "NDS-Ironmon-Tracker playerBattleBase (community, unverified)"
    },
-   "verified": "community only; no decomp/symbols for Gen 5"
+   "verified": "community only; no decomp/symbols for Gen 5 – runtime-checked by the ROM matrix in the US/EU cart: team, place, battle, catch, level cap (docs/TESTED_GAMES.md)"
   },
   {
    "id": "xy",

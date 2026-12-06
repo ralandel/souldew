@@ -11,6 +11,7 @@ import { catchRate3ds } from './catch3ds.mjs';
 import { QUETZAL_PK3 } from './quetzal.mjs';
 import { hackProfile } from '../hackprofiles.mjs';
 import { BATTLE_CODE5, gen5CodeFamily, validBattleCode5 } from './battle5.mjs';
+import { gbPartyCheck, gbBaseFromRom, noteCheck, ownerOk } from './selfcheck.mjs';
 
 const hex = (v) => (typeof v === 'string' ? parseInt(v, 16) : Number(v));
 const u16le = (b, o) => b[o] | (b[o + 1] << 8);
@@ -29,6 +30,7 @@ export function findEntry(table, header) {
   const title = String(header.title || '').trim().toUpperCase();
   const codesOf = (m) => [].concat(m.gameCode || [], m.manufacturerCode || []).map((c) => String(c).toUpperCase());
   const titlesOf = (m) => [].concat(m.headerTitle || []).map((t) => String(t).trim().toUpperCase());
+  if (header.platform === 'gb' || header.platform === 'gbc') return findGbEntry(games, header, code, title, codesOf);
   if (code && title) {
     for (const g of games) {
       const m = g.match || {};
@@ -46,12 +48,10 @@ export function findEntry(table, header) {
     const g = games.find((x) => (x.match?.titleIds || []).some((t) => String(t).toUpperCase() === titleId));
     if (g) return g;
   }
-  // (a Game Boy Color-enhanced cart without a manufacturer code: its title runs on into the four bytes identifyRom reads as
-  // one – Yellow's "POKEMON YELLOW" with the CGB flag reads as "POKEMON YEL" and "LOW")
-  const long = title.length === 11 ? title + code : title;
-  for (const g of games) {
-    const m = g.match || {};
-    if (m.title && title && (g.platform === 'gb' || g.platform === 'gbc') && long.startsWith(String(m.title).toUpperCase())) return g;
+  // (a Game Boy header from a caller that doesn't say 'gb'/'gbc' – mGBA's platform number: by its title, as above)
+  if (!['gba', 'nds', '3ds'].includes(header.platform)) {
+    const g = findGbEntry(games, header, code, title, codesOf);
+    if (g) return g;
   }
   // a hack with a game code of its own (shared/hackprofiles.mjs – Boundless Black 2's IMWE): its base game's entry, found
   // through the party search like another-language DS games – and marked as the hack (`hack`), so that what isn't safe
@@ -67,6 +67,42 @@ export function findEntry(table, header) {
     if (fam) return { ...fam, id: `${fam.id}~${code}`, saveDataPtrAddr: null, partyBaseAddr: null, scanOnly: true };
   }
   return null;
+}
+
+// The language a Game Boy Color cart's manufacturer code names in its 4th letter (Gold AAUE, AAUD, AAUF …).
+const GB_CODE_LANG = { E: 'en', U: 'en', P: 'en', D: 'de', F: 'fr', I: 'it', S: 'es', J: 'jp', K: 'ko' };
+/** The language of a catalog game id ("pokemon-red-de" → 'de', "pokemon-diamond-eu" and no suffix → 'en'). */
+export function gameLang(gameId) {
+  const m = /-(de|fr|es|it|jp|kr|eu)$/.exec(String(gameId || ''));
+  return !gameId ? null : !m || m[1] === 'eu' ? 'en' : m[1] === 'kr' ? 'ko' : m[1];
+}
+
+/**
+ * Game Boy: the entry by the manufacturer code (Gold, Silver, Crystal) or the title – never silently for a cart of
+ * another language. `header` may say more than code and title: `region` (0x14A: 0 = Japan), `checksum` (the global
+ * checksum, 0x14E–0x14F), `lang` (the catalog game's language – gameLang). A Japanese cart (region 0, a code ending in J,
+ * lang 'jp') has another struct layout (names of 6 bytes): no entry. Another language (lang, or the code's last letter):
+ * the English entry as a relative of its own (`id` "gold_us~de", `lang`, `confirm: 'lang'`) – read only with the
+ * addresses its own code confirms (shared/live/romwram.mjs gbLiveEntry). A Gen 1 cart, whose header doesn't name its
+ * language (the German Red is "POKEMON RED" too), with a global checksum other than the English one's: `confirm: 'rom'`.
+ */
+function findGbEntry(games, header, code, title, codesOf) {
+  const lang = header.lang ? String(header.lang).toLowerCase() : '';
+  if (header.region === 0 || lang === 'jp' || (code.length === 4 && code[3] === 'J')) return null;
+  const gbs = games.filter((g) => g.platform === 'gb' || g.platform === 'gbc');
+  const byCode = code ? gbs.find((g) => codesOf(g.match || {}).includes(code)) : null;
+  // (a Game Boy Color-enhanced cart without a manufacturer code: its title runs on into the four bytes identifyRom reads as
+  // one – Yellow's "POKEMON YELLOW" with the CGB flag reads as "POKEMON YEL" and "LOW")
+  const long = title.length === 11 ? title + code : title;
+  const g = byCode || gbs.find((x) => x.match?.title && title && long.startsWith(String(x.match.title).toUpperCase()));
+  if (!g) return null;
+  const own = String(g.language || 'en');
+  const codeLang = !byCode && code.length === 4 && g.match?.manufacturerCode ? GB_CODE_LANG[code[3]] || code[3].toLowerCase() : null;
+  const foreign = lang && lang !== own ? lang : codeLang && codeLang !== own ? codeLang : null;
+  if (foreign) return { ...g, id: `${g.id}~${foreign}`, lang: foreign, confirm: 'lang' };
+  const sums = [].concat(g.match?.globalChecksum || []).map(hex);
+  if (!byCode && sums.length && Number.isInteger(header.checksum) && !sums.includes(header.checksum)) return { ...g, confirm: 'rom' };
+  return g;
 }
 
 /** Memory regions (bus address + length) that contain the party – for streaming bridges. */
@@ -142,7 +178,7 @@ function indexMap(json) {
 export const FAKEMON = 20000;
 
 export class LiveTables {
-  constructor({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4 }) {
+  constructor({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4, gbBase = null }) {
     this.cs1 = charsetMap(charsetGen1);
     this.cs2 = charsetMap(charsetGen2);
     this.cs3 = charsetMap(charsetGen3);
@@ -150,6 +186,9 @@ export class LiveTables {
     this.idx3 = indexMap(gen3Index);
     this.fake3 = null;
     this.gen4 = gen4;
+    // Game Boy base stats (species, gen) → array, for the team's stat check (shared/live/selfcheck.mjs gbBaseFromApi –
+    // the app's own; withRom puts the ROM's own in)
+    this.gbBase = typeof gbBase === 'function' ? gbBase : null;
   }
 
   /**
@@ -183,8 +222,12 @@ export class LiveTables {
    */
   withRom(rom) {
     const battle5 = validBattleCode5(rom?.battle5);
-    if (!rom?.types && !rom?.caps && !rom?.layout3 && !battle5) return this;
+    if (!rom?.types && !rom?.caps && !rom?.layout3 && !battle5 && !rom?.header) return this;
     const t = Object.create(this);
+    // a Game Boy ROM's own base stats (romtypes.mjs gbTypes `stats`) check its team's stats; a modified ROM whose base
+    // stats couldn't be read isn't checked against the retail ones (a hack may have changed them)
+    const gbRom = rom?.header?.system === 'gb' || rom?.header?.system === 'gbc' || rom?.types?.stats;
+    if (gbRom) t.gbBase = gbBaseFromRom(rom?.types?.stats) || (rom?.vanilla ? this.gbBase : null);
     // an engine with a party struct of its own (server/lib/romloc.mjs romData `layout3`): Pokémon Quetzal's 104 bytes
     t.pk3 = rom.layout3 === 'quetzal' ? QUETZAL_PK3 : this.pk3 || null;
     t.types3 = rom.types?.keys && rom.types?.species ? rom.types : null;
@@ -240,6 +283,7 @@ function readGB(entry, read, T, state = {}) {
   if (changed) return { torn: true };
   const cs = gen === 1 ? T.cs1 : T.cs2;
   const party = [];
+  const raws = []; // (the stat check: shared/live/selfcheck.mjs)
   for (let i = 0; i < count; i++) {
     const d = mons.subarray(i * size, (i + 1) * size);
     const raw = d[0];
@@ -273,6 +317,18 @@ function readGB(entry, read, T, state = {}) {
       // DVs and stat experience (shared/monstats.mjs)
       summary: summaryGB(d, gen),
     });
+    raws.push({ d, species, isEgg });
+  }
+  // every stored stat recalculated from the base stats, DVs and stat experience (shared/live/selfcheck.mjs): a memory
+  // table entry read at the wrong address – another language, a hack whose RAM moved – gives numbers no Pokémon has,
+  // and such a team isn't taken (the play view's SelfCheck says "not sure" after a few of them in a row)
+  if (raws.length && T.gbBase) {
+    const chk = gbPartyCheck(raws, gen, T.gbBase);
+    if (!chk.ok) {
+      noteCheck(state, 'party', false, 'stats', chk.first);
+      return { invalid: true, why: 'stats' };
+    }
+    if (chk.checked) noteCheck(state, 'party', true);
   }
   // No party = title screen / intro (WRAM cleared): the badge byte means nothing yet – a 0 here would
   // lower the level cap and make the real count look "newly earned" once the save is loaded.
@@ -860,8 +916,8 @@ function readBoxesGen3(entry, read, T, state) {
  * badge flags are the base game's, or the ones the ROM's own leader scripts set (romcaps.mjs, LiveTables.withRom); an
  * expanded engine only with those, its save block pointers as the place reader found them. Trusted only while
  * SaveBlock2's trainer ID is the one of a Pokémon in the team and "has a Pokémon" (FLAG_SYS_POKEMON_GET, 7 before the
- * badges in Ruby/Sapphire/Emerald, 8 after them in FireRed/LeafGreen) is set. German Ruby/Sapphire keep their RAM
- * elsewhere (their team 0x10 further on) and weren't checked: no badges there.
+ * badges in Ruby/Sapphire/Emerald, 8 after them in FireRed/LeafGreen) is set. German Ruby/Sapphire keep their team 0x10
+ * further on, but their save blocks where the English games keep them (the ROMs' code names the same two addresses).
  */
 const GBA_FLAGS = {
   rs: { sb1: 0x02025734, sb2: 0x02024ea4, flags: 0x1220, badge: 0x807, sys: -7 },
@@ -870,7 +926,8 @@ const GBA_FLAGS = {
 };
 function gen3Badges(entry, read, T, state, party) {
   const id = String(entry.id || '');
-  if (/^(ruby|sapphire)_(?!us)/.test(id)) return undefined;
+  // (German Ruby/Sapphire: the same save blocks – their code names gSaveBlock1 0x02025734 and gSaveBlock2 0x02024EA4 as
+  // often as the English one's, the bag cheats were checked there – and the trainer must own the team, as everywhere)
   const L = GBA_FLAGS[/^(ruby|sapphire)_/.test(id) ? 'rs' : /^emerald_/.test(id) ? 'e' : /^(firered|leafgreen)_/.test(id) ? 'frlg' : ''];
   if (!L) return undefined;
   const badge = T.badges3 ?? (entry.scan3 ? null : L.badge);
@@ -896,7 +953,7 @@ function gen3Badges(entry, read, T, state, party) {
   // SaveBlock2.playerTrainerId (+0x0A): one of the team's own Pokémon has it as its OT ID
   const tid = read(sb2 + 0x0a, 4);
   const ot = tid ? u32le(tid, 0).toString(16) : null;
-  if (!ot || !party.some((m) => m.key?.split('-')[2] === ot)) return undefined;
+  if (!ownerOk(party, ot)) return undefined;
   const flag = (f) => {
     const b = read(sb1 + flagsAt + (f >> 3), 1);
     return b ? (b[0] >> (f & 7)) & 1 : null;
