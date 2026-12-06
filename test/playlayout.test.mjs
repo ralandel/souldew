@@ -229,9 +229,9 @@ test('the partners\' video stays at the picture\'s own size (no extra upload fro
     assert.doesNotMatch(src, /canvas\.captureStream\(fps\) :/, `${f} no longer streams the drawing buffer`);
     assert.match(src, size);
   }
-  const dock = read('views/playdock.mjs');
+  const strip = read('views/playzones.mjs'); // (the folded strip, 3.3)
   assert.match(read('lib/playlayout.mjs'), /export function initials\(names\)/);
-  assert.match(dock, /\$\{marks\[i\]\}/);
+  assert.match(strip, /\$\{marks\[i\]\}/);
   const info = read('views/session-info.mjs');
   assert.doesNotMatch(info, /sl-groups-variant|gchain|gcard/, 'the chain look is gone');
   assert.match(info, /class=\$\{`gtable n\$\{slots\.length\}`\}/);

@@ -1,20 +1,26 @@
-// The run overview in a window of its own (the dock's "Open in a window" – electron/main.mjs openOverview): team,
-// place, battle helper, graveyard and rules beside the game, on another screen if you like.
+// The play view's areas in windows of their own (electron/main.mjs openUndock): "Everything but the game" – the
+// companion window, a dashboard – or one area (place and rules, the battle helper, the linked groups, the partners'
+// games) beside the game, on another screen if you like.
 //
 // The app window owns everything: its play view (views/play.mjs) sends the run's doc, the run and what live tracking
-// reads (team, battle, place) over a BroadcastChannel – a full picture when the window says hello or the run changes,
-// then each doc change and each new live reading. The overview page (web/overview.mjs) only mirrors it: its doc
-// (MirrorDoc) takes entries from the channel and nothing else – it never writes, never saves, never syncs. Only the
-// desktop app has the window (window.sls.overview, electron/preload.cjs); in a browser none of this shows.
+// reads (team, battle, place) over a BroadcastChannel – a full picture when a window says hello or the run changes,
+// then each doc change and each new live reading. The window's page (web/overview.mjs) only mirrors it: its doc
+// (MirrorDoc) takes entries from the channel and nothing else – it never writes, never saves, never syncs. What a
+// window asks for ("Back to the main window") comes back over the same channel as an action the app window checks and
+// carries out itself. The partners' pictures come the same way, as frames (views/partnerrelay.mjs) – never a second
+// stream. Only the desktop app has the windows (window.sls.undock, electron/preload.cjs); in a browser none of this shows.
 import { useState, useEffect, useRef, useCallback } from '/vendor/htm-preact.mjs';
 import { RunDoc } from './doc.mjs';
 import { currentLang } from './i18n.mjs';
 import { romTypesNow } from './data.mjs';
+import { UNDOCK_GROUPS, cleanUndockList, awayOf, cleanAction } from '/shared/playlayouts.mjs';
+
+export { cleanUndockList, awayOf, cleanAction };
 
 export const OVERVIEW_CHANNEL = 'souldew-overview';
 
 /** The desktop app can open the overview window (not in a browser, not in the overview window itself). */
-export const overviewAvailable = () => typeof window !== 'undefined' && !!window.sls?.native && !!window.sls.overview?.open;
+export const overviewAvailable = () => typeof window !== 'undefined' && !!window.sls?.native && !!window.sls.undock?.open;
 
 /** Message → postMessage; something the structured clone can't take (it shouldn't happen) goes as JSON, without runData. */
 function post(ch, msg) {
@@ -53,66 +59,59 @@ function snapshot({ doc, manifest, runData, me, live }) {
 let sessions = 0; // play views mounted right now (a game reopened mounts the new one before the old one is gone)
 
 /**
- * The app window's side, early in the play view: is the overview window open (the main process says so), and open it.
- * When the game closes the window closes too – not when the same game only reopens (a new clock), which mounts a new
- * play view right away.
+ * The app window's side, early in the play view: which area windows are open (the main process says so), open and
+ * close them. When the game closes the windows close too – not when the same game only reopens (a new clock), which
+ * mounts a new play view right away.
  */
-export function useOverviewWindow() {
-  const [open, setOpen] = useState(false);
+export function useUndock() {
+  const [list, setList] = useState([]);
   const available = overviewAvailable();
   useEffect(() => {
     if (!available) return undefined;
     sessions++;
     let live = true;
-    window.sls.overview.state().then((v) => live && setOpen(!!v), () => {});
-    const off = window.sls.on('overview', (v) => setOpen(!!v));
+    window.sls.undock.state().then((v) => live && setList(cleanUndockList(v)), () => {});
+    const off = window.sls.on('undock', (v) => setList(cleanUndockList(v)));
     return () => {
       live = false;
       off?.();
       sessions--;
       setTimeout(() => {
-        if (sessions === 0) window.sls.overview.close().catch(() => {});
+        if (sessions === 0) window.sls.undock.close(null).catch(() => {});
       }, 1500);
     };
   }, [available]);
-  const openWindow = useCallback(() => {
-    if (available) window.sls.overview.open().catch(() => {});
+  const open = useCallback((group) => {
+    if (available && UNDOCK_GROUPS.includes(group)) window.sls.undock.open(group).catch(() => {});
   }, [available]);
-  return { available, open, openWindow };
-}
-
-/**
- * [folded, setFolded] for the dock while the overview window may be open: open, the dock folds away (the game gets the
- * room) – without touching the player's own choice (useDockFold), which is back as it was once the window closes.
- * Unfolding it by hand meanwhile shows it again. The setter is stable (hotkey handlers keep it).
- */
-export function useOverviewFold([folded, setFolded], open) {
-  const [shown, setShown] = useState(false); // the dock brought back by hand while the window is open
-  const openRef = useRef(open);
-  openRef.current = open;
-  useEffect(() => setShown(false), [open]);
-  const set = useCallback((v) => {
-    if (!openRef.current) return setFolded(v);
-    setShown((was) => !(typeof v === 'function' ? v(!was) : !!v));
-  }, [setFolded]);
-  return [open ? !shown : folded, set];
+  const close = useCallback((group = null) => {
+    if (available) window.sls.undock.close(group && UNDOCK_GROUPS.includes(group) ? group : null).catch(() => {});
+  }, [available]);
+  return { available, list, any: list.length > 0, has: (g) => list.some((x) => x.group === g), away: (id) => awayOf(list, id), open, close };
 }
 
 /**
  * The app window's side, next to the dock: while the overview window is open, send it what it shows. `live`: the play
  * view's reading – { label, isRun, here, liveOn, game, gen, battle, mine, liveGame, noMoves, noItems, status }.
  */
-export function useOverviewSync(open, { doc, manifest, runData, me, live }) {
+export function useOverviewSync(open, { doc, manifest, runData, me, live }, onAction = null) {
   const chan = useRef(null);
   const latest = useRef(null);
   latest.current = { doc, manifest, runData, me, live };
+  const act = useRef(onAction);
+  act.current = onAction;
   useEffect(() => {
     if (!open || typeof BroadcastChannel !== 'function') return undefined;
     const ch = new BroadcastChannel(OVERVIEW_CHANNEL);
     chan.current = ch;
-    // (only "hello" is listened to: nothing the channel brings changes anything here)
+    // "hello" (the whole picture again) and the few actions a window may ask for – checked here, carried out by the
+    // play view (nothing a window sends ever writes the run)
     ch.onmessage = (e) => {
       if (e.data?.type === 'hello') post(ch, snapshot(latest.current));
+      else if (e.data?.type === 'action') {
+        const a = cleanAction(e.data);
+        if (a) act.current?.(a);
+      }
     };
     post(ch, snapshot(latest.current));
     // the colour scheme, a skin or streamer mode changed: the window follows
@@ -149,6 +148,17 @@ export function useOverviewSync(open, { doc, manifest, runData, me, live }) {
   useEffect(() => {
     if (open) post(chan.current, { type: 'live', live, romTypes });
   }, [open, liveKey, romTypes]);
+}
+
+/** A window asks the app window (views/play.mjs) for something – what cleanAction lets through. */
+export function askAppWindow(action) {
+  if (typeof BroadcastChannel !== 'function') return;
+  const ch = new BroadcastChannel(OVERVIEW_CHANNEL);
+  try {
+    ch.postMessage({ type: 'action', ...action });
+  } finally {
+    ch.close();
+  }
 }
 
 /**

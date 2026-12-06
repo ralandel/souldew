@@ -87,6 +87,16 @@ export function identifyRom(head, ext = '') {
 }
 
 /**
+ * What else a Game Boy header says about the cart (identifyRom leaves it out): its region (0x14A – 0 Japan, 1 anywhere
+ * else) and global checksum (0x14E–0x14F, big-endian) – parse.mjs findEntry tells a Japanese cart and one that isn't the
+ * English by them. null for anything but a Game Boy header.
+ */
+export function gbHeaderFacts(head) {
+  if (!head || head.length <= 0x150 || !NINTENDO_LOGO_START.every((b, i) => head[0x104 + i] === b)) return null;
+  return { region: head[0x14a], checksum: (head[0x14e] << 8) | head[0x14f] };
+}
+
+/**
  * The catalog ROM hack an identified ROM names in its header (`romTitle`, with the base game's code where the hack kept
  * it – `romCode`): Pokémon Quetzal says "PKM QUETZAL" and Emerald's BPEE in every version, so it is recognised without
  * a known checksum. → the hack or null.

@@ -11,7 +11,7 @@ import { players as getPlayers, rules as getRules, slotsOf, isTogether, together
 import { inviteBlock } from '/shared/playtogether.mjs';
 import { gameById, gameTitle, releaseOfCrc } from '../lib/data.mjs';
 import { sameLinkSystem, LINK_SYSTEMS, linkUnavailable } from '/shared/link.mjs';
-import { wagerGame, wagerNeedsEnglish, battleFormats, moneyText, MONEY_MAX } from '/shared/linkbattle.mjs';
+import { wagerGame, wagerWhy, battleFormats, moneyText, MONEY_MAX } from '/shared/linkbattle.mjs';
 import { useTogether } from '../lib/together.mjs';
 import { wagerRules, agreedWager, sessionsIn, outcomeOf, headToHead, wagerStatus } from '../lib/wager.mjs';
 import { currentLang } from '../lib/i18n.mjs';
@@ -153,8 +153,9 @@ export function LinkButtons({ slot }) {
   const battleWhy = tradeWhy || gamesWhy(doc, manifest, me, [slot], 'battle', names);
   // a battle may be for money (the run's wager rule): first the challenge – format and wager – then the invite
   const challenge = wagerRules(getRules(doc, manifest)).on && wagerGame(manifest?.game?.id);
-  // (wagers on by the rules, but this language of the game keeps its money elsewhere: said, not left out silently)
-  const wagerLang = wagerRules(getRules(doc, manifest)).on && wagerNeedsEnglish(manifest?.game?.id);
+  // (wagers on by the rules, but this game – or this language of it – keeps its money where souldew doesn't read it:
+  // said, not left out silently)
+  const noWager = wagerRules(getRules(doc, manifest)).on ? wagerWhy(manifest?.game?.id) : null;
   if (setup) {
     return html`<${BattleSetup} names=${[name]} seats=${2} onCancel=${() => setSetup(false)}
       onSend=${async (opts) => { setSetup(false); setBusy(true); try { await linkSessions.invite('battle', [slot], opts); } catch (e) { toast({ kind: 'death', title: t('linkplay.title', 'Link'), text: reasonText(e.code, name) }); } finally { setBusy(false); } }} />`;
@@ -166,7 +167,8 @@ export function LinkButtons({ slot }) {
     ${linkAllowed(doc, manifest, 'battle') && html`<button class="btn small" disabled=${busy || !idle || !!why || !!battleWhy} title=${battleWhy || why || (isTogether(manifest) ? t('linkplay.battleHintCasual', 'A link battle – just for fun') : t('linkplay.battleHint2', 'A link battle – by the run’s rules, losing there doesn’t count'))}
       onClick=${() => (challenge ? setSetup(true) : start('battle'))}><${Icon} name="bolt" size=${14} />${t('linkplay.battle', 'Battle')}</button>`}
   </div>
-  ${wagerLang && linkAllowed(doc, manifest, 'battle') && html`<span class="tiny muted">${t('linkplay.wagerEnglish', 'Battles here are without a wager: souldew reads the money only in the English (US) version of this game.')}</span>`}`;
+  ${noWager && linkAllowed(doc, manifest, 'battle') && html`<span class="tiny muted">${noWager === 'language' ? t('linkplay.wagerEnglish', 'Battles here are without a wager: souldew reads the money only in the English (US) version of this game.')
+    : t('linkplay.wagerGame', 'Battles here are without a wager: souldew can’t read the money in this game yet.')}</span>`}`;
 }
 
 /**

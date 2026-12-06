@@ -241,12 +241,14 @@ function gbBaseStats(rom, gen) {
     if (rom[o + size] !== 2 || rom[o + 2 * size] !== 3) continue; // Ivysaur and Venusaur after it, by dex number
     const out = [];
     const rates = [];
+    const stats = {}; // (the stats themselves, in the game's order: the live team's stat check – shared/live/selfcheck.mjs)
     const last = gen === 1 ? 150 : 251; // (Gen 1 keeps Mew apart)
     for (let i = 0; i < last; i++) {
       const e = o + i * size;
       if (rom[e] !== i + 1) break;
       out[i + 1] = [rom[e + t], rom[e + t + 1]];
       rates[i + 1] = rom[e + t + 2];
+      stats[i + 1] = Array.from(rom.subarray(e + 1, e + t));
     }
     // Gen 1 keeps Mew's entry apart (MewBaseStats): dex 151 with 100 in every stat
     if (gen === 1) {
@@ -254,11 +256,12 @@ function gbBaseStats(rom, gen) {
         if (rom[m] === 151 && [1, 2, 3, 4, 5].every((k) => rom[m + k] === 100)) {
           out[151] = [rom[m + t], rom[m + t + 1]];
           rates[151] = rom[m + t + 2];
+          stats[151] = Array.from(rom.subarray(m + 1, m + t));
           break;
         }
       }
     }
-    if (out.length > last * 0.9) return { offset: o, stride: size, types: out, rates };
+    if (out.length > last * 0.9) return { offset: o, stride: size, types: out, rates, stats };
   }
   return null;
 }
@@ -718,7 +721,7 @@ function gbTypes(rom) {
   if (Object.keys(species).length < base.types.length * 0.9) return null;
   const idOf = (k) => { const i = keys.indexOf(k); return i >= 0 ? i : undefined; };
   const c = pickChart(tripleCharts(rom, { gb: true, maxId: 0x1c, min: 60 }).map(fromTriples), idOf, g, 0x1c);
-  return { gen: g, keys, labels: {}, species, catchRates: catchRatesBy(base.rates, (i) => i, species), chart: c ? chartByKey(c.mult, keys) : null, moves: null, fairy: false, own: 0, source: { baseStats: base.offset, chart: c ? c.offset : null } };
+  return { gen: g, keys, labels: {}, species, catchRates: catchRatesBy(base.rates, (i) => i, species), chart: c ? chartByKey(c.mult, keys) : null, moves: null, fairy: false, own: 0, stats: base.stats, source: { baseStats: base.offset, chart: c ? c.offset : null } };
 }
 
 function dsTypes(rom, opts = {}) {

@@ -139,16 +139,30 @@ function rectOf(r) {
 const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
 
 /**
- * Where the overview window opens. `saved`: its bounds from last time (config.json overviewBounds); `displays`: the
- * work areas of the connected screens ([{ x, y, width, height }], screen.getAllDisplays()); `main`: the app window's
- * bounds. The saved place while the window's title strip is still on one of the screens (enough of it to grab and drag
- * it) – smaller if that screen is smaller now. Otherwise (first time, a screen unplugged since, nonsense in the config):
- * right next to the app window on its screen when there is room, else at that screen's right edge, over the app window.
- * Without any display information only the size ({ width, height }: the system places it).
+ * The windows of the play view's areas (electron/main.mjs openUndock – "Everything but the game" and one area on its
+ * own): their usual size and the smallest they can be made. "all" is the companion window, a dashboard.
  */
-export function overviewPlacement(saved, displays, main) {
+export const UNDOCK_SIZES = {
+  all: { width: 1280, height: 800, minWidth: 520, minHeight: 420 },
+  place: { width: 420, height: 640, minWidth: 320, minHeight: 360 },
+  battle: { width: 440, height: 800, minWidth: 320, minHeight: 360 },
+  team: { width: 560, height: 720, minWidth: 340, minHeight: 360 },
+  partners: { width: 960, height: 600, minWidth: 360, minHeight: 300 },
+};
+
+/**
+ * Where an area's window opens. `saved`: its bounds from last time (config.json); `displays`: the work areas of the
+ * connected screens ([{ x, y, width, height }], screen.getAllDisplays()); `main`: the app window's bounds; `size`: the
+ * window's usual size (UNDOCK_SIZES / OVERVIEW_SIZE). The saved place while the window's title strip is still on one of
+ * the screens (enough of it to grab and drag it) – smaller if that screen is smaller now. Otherwise (first time, a
+ * screen unplugged since, nonsense in the config): with `other`, on another screen than the app window's when there is
+ * one – the companion ("all") filling it, a single area in its middle; else right next to the app window on its screen
+ * when there is room, else at that screen's right edge, over the app window. Without any display information only the
+ * size ({ width, height }: the system places it).
+ */
+export function undockPlacement(saved, displays, main, size = OVERVIEW_SIZE, { other = false, fill = false } = {}) {
   const areas = (Array.isArray(displays) ? displays : []).map(rectOf).filter(Boolean);
-  const { width: W, height: H, minWidth, minHeight } = OVERVIEW_SIZE;
+  const { width: W, height: H, minWidth, minHeight } = size;
   const s = rectOf(saved);
   if (s && s.width >= minWidth && s.height >= minHeight && s.width <= 16384 && s.height <= 16384) {
     const on = areas.find((a) => overlap(s.x, s.x + s.width, a.x, a.x + a.width) >= 80 && overlap(s.y, s.y + 32, a.y, a.y + a.height) >= 24);
@@ -158,10 +172,22 @@ export function overviewPlacement(saved, displays, main) {
   const centre = m ? { x: m.x + m.width / 2, y: m.y + m.height / 2 } : null;
   const a = (centre && areas.find((d) => centre.x >= d.x && centre.x < d.x + d.width && centre.y >= d.y && centre.y < d.y + d.height)) || areas[0];
   if (!a) return { width: W, height: H };
+  const elsewhere = other ? areas.find((d) => d !== a) : null;
+  if (elsewhere) {
+    if (fill) return { x: elsewhere.x, y: elsewhere.y, width: elsewhere.width, height: elsewhere.height };
+    const width = Math.min(W, elsewhere.width);
+    const height = Math.min(H, elsewhere.height);
+    return { x: elsewhere.x + Math.round((elsewhere.width - width) / 2), y: elsewhere.y + Math.round((elsewhere.height - height) / 2), width, height };
+  }
   const width = Math.min(W, a.width);
   const height = Math.min(Math.max(m ? m.height : H, 480), H, a.height);
   const gap = 8;
   const x = m && m.x + m.width + gap + width <= a.x + a.width ? m.x + m.width + gap : a.x + a.width - width;
   const y = m ? Math.min(Math.max(m.y, a.y), a.y + a.height - height) : a.y + Math.round((a.height - height) / 2);
   return { x, y, width, height };
+}
+
+/** Where the (pre-3.3) overview window opens – undockPlacement with its size, beside the app window. */
+export function overviewPlacement(saved, displays, main) {
+  return undockPlacement(saved, displays, main, OVERVIEW_SIZE);
 }

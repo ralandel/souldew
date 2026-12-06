@@ -622,3 +622,61 @@ test('release: the command line takes --dmg-x64 path and --no-mac-x64', () => {
   assert.throws(() => releaseArgs(['--dmg-x64']), /needs a value/);
   assert.throws(() => releaseArgs(['dmg']), /Unknown argument/);
 });
+
+// ---- counted update checks (souldew's server first, GitHub as fallback) -------------------
+test('feedUrlsFrom: counting server first with clean parameters, GitHub as fallback', async () => {
+  const { feedUrlsFrom } = await import('../shared/update.mjs');
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const urls = feedUrlsFrom(pkg.updates, { version: '3.2.3', platform: 'win32', arch: 'x64', start: true });
+  const BOT = `https://${['api', 'souldew', 'app'].join('.')}`; // (the address lives in package.json and server/lib/liveruns.mjs only)
+  assert.deepEqual(urls, [
+    `${BOT}/update/latest.json?v=3.2.3&os=win&arch=x64&k=start`,
+    'https://github.com/souldewapp/souldew/releases/latest/download/latest.json',
+  ]);
+  for (const u of urls) assert.ok(isAllowedUrl(u), u);
+  assert.match(feedUrlsFrom(pkg.updates, { version: '3.2.3', platform: 'darwin', arch: 'arm64' })[0], /os=mac&arch=arm64&k=poll$/);
+  // Anything odd goes out as a fixed word – never free text from the computer.
+  const odd = feedUrlsFrom(pkg.updates, { version: '1.0.0&x=<script>', platform: 'aix', arch: 'mips' })[0];
+  assert.match(odd, /\?v=unknown&os=other&arch=unknown&k=poll$/);
+  // Without countFeed: only GitHub (a fork, older package.json).
+  assert.deepEqual(feedUrlsFrom({ repo: 'o/r' }, { version: '1.0.0', platform: 'linux', arch: 'x64' }), ['https://github.com/o/r/releases/latest/download/latest.json']);
+});
+
+test('fetchFirstFeed: the counting server failing in any way falls back to GitHub; NO_KEY stops at once', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { signFeed, publicKeyBase64, fetchFirstFeed } = await import('../electron/update-core.mjs');
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const pub = publicKeyBase64(privateKey);
+  const good = JSON.stringify(signFeed(feed({ page: 'https://github.com/o/r/releases/tag/v2.1.0' }), privateKey));
+  const forged = JSON.stringify(signFeed(feed({ version: '9.9.9', page: 'https://github.com/o/r/releases/tag/v9.9.9' }), generateKeyPairSync('ed25519').privateKey));
+  const GH = 'https://github.com/o/r/releases/latest/download/latest.json';
+  const API = `https://${['api', 'souldew', 'app'].join('.')}/update/latest.json?v=1&os=win&arch=x64&k=start`;
+  const answer = (status, body) => ({ url: '', ok: status >= 200 && status < 300, status, headers: new Headers(), text: async () => body });
+  const run = async (apiReply) => {
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(url);
+      if (url === GH) return answer(200, good);
+      return apiReply();
+    };
+    const f = await fetchFirstFeed([API, GH], { fetchImpl, publicKey: pub, requireSignature: true });
+    return { f, seen };
+  };
+  // The server answers: its feed is used, GitHub isn't asked.
+  let r = await run(() => answer(200, good));
+  assert.equal(r.f.version, '2.1.0');
+  assert.deepEqual(r.seen, [API]);
+  // Down, error status, broken JSON, a feed with a foreign signature: GitHub decides.
+  for (const reply of [() => { throw new TypeError('fetch failed'); }, () => answer(502, 'bad gateway'), () => answer(200, '{'), () => answer(200, forged)]) {
+    r = await run(reply);
+    assert.equal(r.f.version, '2.1.0');
+    assert.deepEqual(r.seen, [API, GH]);
+  }
+  // Both fail: GitHub's error is reported.
+  await assert.rejects(fetchFirstFeed([API, GH], { fetchImpl: async () => answer(404, ''), publicKey: pub, requireSignature: true }), (e) => e.code === 'NOT_FOUND');
+  // No key: nothing is downloaded at all.
+  let calls = 0;
+  await assert.rejects(fetchFirstFeed([API, GH], { fetchImpl: async () => { calls++; return answer(200, good); }, requireSignature: true }), (e) => e.code === 'NO_KEY');
+  assert.equal(calls, 0);
+  await assert.rejects(fetchFirstFeed([], {}), (e) => e.code === 'HTTP');
+});

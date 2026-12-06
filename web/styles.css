@@ -344,6 +344,13 @@ label.dropzone:hover, label.dropzone:focus-within { border-color: var(--ink-3, #
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 13.5px; }
 .facts dt { color: var(--ink-3); }
 .facts dd { margin: 0; }
+/* "souldew reads" (views/library.mjs ReadsLine): checked and recognised features in two calm lines, room between them */
+.reads-line .reads-group { line-height: 1.5; }
+.reads-line .reads-group + .reads-group { margin-top: 6px; }
+.reads-line .reads-kind { display: block; font-size: 12px; color: var(--ink-3); }
+/* the play view's line about the team (views/confidence.mjs ConfidenceNote) */
+.conf-note { margin: 4px 0 0; line-height: 1.45; }
+.conf-note.unsure { color: var(--ink-2); padding: 8px 10px; border-radius: 8px; background: var(--shell-3); border: 1px solid var(--edge); }
 .hack-card { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; padding: 14px; border-radius: var(--r-l); background: var(--shell-3); border: 1px solid #0d0c10; }
 button.hack-card { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; align-items: center; }
 button.hack-card:hover { background: var(--shell-4); }
@@ -510,6 +517,20 @@ dialog.modal.star-ask { width: min(440px, calc(100vw - 32px)); }
 /* a star's middle sits a little below its box's: up a pixel, so it looks centred in the tile */
 .star-ask-icon svg { transform: translateY(-1px); }
 .star-ask-btnicon { display: inline-grid; place-items: center; }
+/* the one-time "Help us count souldew players?" question (views/usageask.mjs): "Yes" is the big, highlighted answer;
+   "No thanks" a quiet but readable text button (--ink-2 on the dialog, AA contrast) – skin tokens only */
+dialog.modal.usage-ask { width: min(460px, calc(100vw - 32px)); }
+.usage-ask .modal-body { gap: 18px; }
+.usage-ask-body { display: flex; align-items: flex-start; gap: 16px; }
+.usage-ask-text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.usage-ask-text p { margin: 0; color: var(--ink); line-height: 1.55; }
+.usage-ask-text .usage-ask-small { color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.usage-ask-icon { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--r-l); color: var(--tri);
+  background: color-mix(in srgb, var(--tri) 14%, transparent); border: 1px solid color-mix(in srgb, var(--tri) 30%, transparent); }
+.usage-ask-icon svg { display: block; }
+.usage-ask .modal-foot { align-items: center; }
+.usage-ask .usage-ask-yes { min-width: 170px; padding-top: 9px; padding-bottom: 9px; font-weight: 600; }
+.usage-ask .usage-ask-no { font-weight: 400; }
 .suggest { position: relative; }
 .suggest-list { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; background: var(--shell-3); border: 1px solid #0d0c10; border-radius: var(--r-m); max-height: 260px; overflow: auto; margin-top: 4px; box-shadow: 0 12px 30px #0009; }
 .suggest-list button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 8px; cursor: pointer; }
@@ -992,6 +1013,10 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .world-toggle input:checked + .world-switch::after { transform: translateX(11px); background: var(--tri); }
 .world-toggle input:focus-visible + .world-switch { outline: 2px solid var(--focus); outline-offset: 2px; }
 .world-toggle:hover .world-switch { border-color: var(--edge-hi); }
+.world-toggle.is-off { cursor: default; color: var(--ink-3); }
+.world-toggle.is-off .world-switch { opacity: .5; }
+.world-toggle.is-off:hover .world-switch { border-color: var(--edge); }
+.world-why { display: block; max-width: 30em; padding: 0 4px 2px 38px; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .ps, .ps-tab { transition: none; animation: none; } }
 /* invite by code (views/invitecode.mjs) */
 .invite-code-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

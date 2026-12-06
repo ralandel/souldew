@@ -85,7 +85,8 @@ const { crc32Hex } = await imp('shared/checksum.mjs');
 const { applyPatch, detectPatchFormat, describePatch } = await imp('shared/patchers.mjs');
 const { findEntry } = await imp('shared/live/parse.mjs');
 const { romData } = await imp('server/lib/romloc.mjs');
-const { romFeatures } = await imp('shared/live/features.mjs');
+const { romFeatures, featureConfidence, romEntry } = await imp('shared/live/features.mjs');
+const verified = JSON.parse(readFileSync(join(root, 'shared', 'data', 'verified.json'), 'utf8'));
 const { retailSingle } = await imp('shared/typechart.mjs');
 const { gymCapsFamily, vanillaCapFor, VANILLA_CAPS } = await imp('shared/routes.mjs');
 const { listZip, readZipEntry } = await imp('server/lib/zip.mjs');
@@ -301,9 +302,12 @@ for (const r of targets) {
   materialize(r);
   const bytes = new Uint8Array(readFileSync(r.file));
   release(r);
-  const header = { platform: r.system === 'gbc' ? 'gbc' : r.system, code: r.code, title: r.title };
-  const entry = r.system ? findEntry(addresses, header) : null;
   const d = romData(bytes, SHARED);
+  // (a Game Boy cart's region, global checksum and catalog language too – parse.mjs findGbEntry; the live entry as the
+  // play view takes it from the ROM's data: features.mjs romEntry)
+  const gbh = d.header && 'region' in d.header ? { region: d.header.region, checksum: d.header.checksum, ...(d.header.lang ? { lang: d.header.lang } : {}) } : {};
+  const header = { platform: r.system === 'gbc' ? 'gbc' : r.system, code: r.code, title: r.title, ...gbh };
+  const entry = r.system ? (/^gbc?$/.test(r.system) ? romEntry(d, addresses).entry : findEntry(addresses, header)) : null;
   r.header = header;
   r.entry = entry?.id || null;
   r.vanilla = d.vanilla;
@@ -321,6 +325,9 @@ for (const r of targets) {
   r.caps = hgss ? { source: 'curated', list: Object.values(VANILLA_CAPS) } : fam ? { source: 'curated', list: Array.from({ length: 9 }, (_, n) => vanillaCapFor(fam, n)?.cap ?? null) }
     : d.caps ? { source: 'rom', list: [...d.caps.caps, d.caps.final?.cap ?? null], leaders: d.caps.leaders, final: d.caps.final, badgeFlags: d.caps.badgeFlags } : { source: null, why: d.capsWhy };
   r.features = romFeatures(d, addresses, { curatedCaps: hgss || !!fam });
+  // how sure: checked in this game (shared/data/verified.json) or recognised, not checked yet (features.mjs featureConfidence)
+  const hackId = typeof r.hack === 'string' ? r.hack : r.hack?.id || null;
+  r.confidence = Object.fromEntries(Object.entries(featureConfidence(d, addresses, { curatedCaps: hgss || !!fam, verified, hackId })).map(([k, v]) => [k, v.level + (v.why ? `:${v.why}` : '')]));
   // what the app does with it, read from the file alone
   r.static = {
     live: !entry ? 'none' : r.species?.engine === 'expanded' ? (d.species?.map ? 'reads (expanded engine)' : 'hack-unsupported') : 'reads',
@@ -509,7 +516,7 @@ const rows = targets.map((r) => {
   const L = r.liveResult || {};
   return {
     rom: r.name, kind: r.kind, patch: r.patch || null, game: r.gameId || r.base?.gameId || null, system: r.system, code: r.code, crc: r.crc, vanilla: r.vanilla,
-    entry: r.entry, places: r.places, species: r.species, static: r.static, types: r.types, caps: r.caps, features: r.features, live: L,
+    entry: r.entry, places: r.places, species: r.species, static: r.static, types: r.types, caps: r.caps, features: r.features, confidence: r.confidence, live: L,
   };
 });
 writeFileSync(join(out, 'matrix.json'), JSON.stringify({ at: new Date().toISOString(), sources, notes, patches: patches.map(({ name, format, hack, result }) => ({ name, format, hack, result })), rows }, null, 1));

@@ -265,3 +265,22 @@ test('the daily usage count is an opt-in (§ 25 TDDDG): off for an existing inst
   await call('POST', '/api/config', { presence: true });
   assert.equal((await call('GET', '/api/status')).body.config.usageCount, false, 'the "playing now" switch no longer touches it');
 });
+
+test('the one-time usage question: closing is stored as a dismissal, an answer stays, the switch counts as an answer', async () => {
+  await starting;
+  const ask = async () => (await call('GET', '/api/status')).body.config.usageAsk;
+  await call('POST', '/api/config', { usageAsk: { answer: null, dismissed: 1, lastDismiss: '2026-12-06' } });
+  // (the switch test before may have answered already – start from a clean dismissal)
+  const a = await ask();
+  assert.equal(a.dismissed >= 1, true);
+  await call('POST', '/api/config', { usageCount: true, usageAsk: { answer: 'yes', dismissed: 1, lastDismiss: '2026-12-06' } });
+  assert.equal((await ask()).answer, 'yes');
+  assert.equal((await call('GET', '/api/status')).body.config.usageCount, true);
+  await call('POST', '/api/config', { usageAsk: { answer: null, dismissed: 0 } });
+  assert.equal((await ask()).answer, 'yes', 'an answer is never wiped by a later post');
+  assert.equal((await ask()).dismissed, 1, 'nor the dismissal count lowered');
+  await call('POST', '/api/config', { usageCount: false });
+  assert.equal((await ask()).answer, 'no', 'switching off in Settings is an answer too');
+  await call('POST', '/api/config', { usageAsk: 'junk' });
+  assert.equal((await ask()).answer, 'no');
+});

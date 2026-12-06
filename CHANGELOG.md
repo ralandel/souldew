@@ -2,6 +2,55 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
+## 3.3.0
+
+- **The game in the middle again.** The big play view puts the game exactly in the middle: left the place with every
+  player's catch status, the level cap & rules and the battle helper; right who is playing, the linked pairs and your
+  partners' streams. DS and 3DS side by side (and other wide pictures): the game on top over the whole width, the cards
+  under it – left ones left, right ones right. Narrow windows fall back to that by themselves.
+- **Arrange it your way.** "Arrange" lets you drag the cards between left, right and bottom, hide them, and drag the
+  column edges (keyboard works too). souldew keeps one layout per screen arrangement (DS stacked, DS side by side, GBA,
+  Game Boy, 3DS) and switches with the screens; save named layouts of your own. The game never reloads while you do.
+- **Second monitor.** Send everything but the game to a companion window laid out for its screen, or single areas
+  (partners, battle helper, linked pairs, place & rules) to windows of their own. Each window remembers where it was.
+  Partner streams go over without re-encoding, so three partners in a window cost almost nothing extra.
+- **Shared World in Diamond and Pearl.** Players of Diamond, Pearl and Platinum see each other walking in their game when
+  they're on the same map (US versions). Before souldew draws anyone it checks that what it reads agrees with itself –
+  if it can't confirm where you stand, it draws nobody rather than someone in the wrong place.
+- **The Shared World switch is never just gone.** In a SoulLink or Play together run with partners it stays visible and,
+  when it can't work, says why: another language, a ROM hack, a 3DS or Gen 5 game, the browser player, a trade or battle
+  running, a partner offline or playing a game with other maps. Cheats say why they're missing too.
+- **Save states after the fast player didn't start** (ticket #64): when an antivirus kept the fast player from starting
+  and the game ran in the browser emulator, every save state only said "another emulator core". Now it says what
+  happened, where to switch the fast player back on, and that the in-game save is fine – start the game and pick Continue.
+- Library: a link inside a library folder that points somewhere else is refused when a game is opened, as it already was
+  on import (#87, thanks Never-lab).
+- **One question: may souldew count you?** Since 3.2.0 the anonymous daily usage statistics are off unless you switch
+  them on – and almost nobody found the switch. souldew now asks once, after the welcome tour or after this update:
+  "Yes, count me in" or "No thanks". Closing the question is no answer: the statistics stay off and souldew asks at
+  most once more, a week later. Settings › Online keeps the switch. What is sent is unchanged (no name, no games, no IP).
+- **Update checks go through api.souldew.app first.** The app fetches the same signed update file from souldew's own
+  address and only falls back to GitHub when that doesn't answer or doesn't verify – an update never depends on it. The
+  checks are counted as daily totals only (version, system, processor, whether it was the check at start) – no IP, no
+  id. The privacy policy describes both.
+
+- **"Checked in this game" or "Recognised, not checked yet".** The library now says per game which of the things souldew
+  reads were seen working in that very game (the test matrix in docs/TESTED_GAMES.md) and which it recognises but
+  nobody has seen it read there yet. No new badges – two short lines.
+- **Never wrong, only unsure.** Every reading checks itself while you play: Game Boy teams get every stat recalculated
+  from base stats, DVs and stat experience, from Gen 3 on every Pokémon passes its checksum, the place must be one of the
+  ROM's own maps. When the checks keep failing, nothing is counted and the play view says "Not sure – please enter it by
+  hand" (the reason goes into the diagnostics). It costs a few microseconds per read.
+- **Game Boy games in other languages are no longer read with the English addresses unchecked.** A German Red is "POKEMON
+  RED" like the English one; souldew now tells them apart by the cart's region, checksum and the catalog, reads another
+  language only with the addresses its own code confirms (no cheats there) and never reads a Japanese cart with an
+  English table.
+- **Sun/Moon and Ultra Sun/Ultra Moon: the team is searched for when it isn't where version 1.0 keeps it** (update 1.2),
+  as X/Y and Omega Ruby/Alpha Sapphire already were. Not tried in a real game yet – built and tested from the game's
+  data format.
+- German Ruby/Sapphire: badges and level caps are read. Korean Black/White and Black 2/White 2 get their curated level
+  caps.
+
 ## 3.2.2
 
 - **X/Y and Omega Ruby/Alpha Sapphire: catches are counted again** (ticket #98, thanks to players on Discord). For some
