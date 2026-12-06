@@ -44,6 +44,7 @@ import { pickRenderer, validRenderer, gpuKey, remember, validScale, scaleFor } f
 import { NativeSessions, nativeTools, NATIVE_CORES, linkTool, MAX_SAVE, MAX_STATE, GB_LOOKS, gbModel, nativeCoreId, ENGINE_SYSTEMS, hardCapSeatPatch } from './lib/native.mjs';
 import { LINK_SYSTEMS, MAX_LINK_SEATS, sameLinkSystem, linkUnavailable } from '../shared/link.mjs';
 import { cleanFavourites } from '../shared/favourites.mjs';
+import { cleanPlayLayouts } from '../shared/playlayouts.mjs';
 import { cleanHandheld, cleanLaunchLook, cleanLaunchPace, cleanClearTint } from '../shared/handheld.mjs';
 import { ownSeat, resolveSeat, pickSeat, extractTarget, partnerBuildRequest, cleanSeatBase, seatRomFor, offHostBase } from './lib/linkroms.mjs';
 import { linkIceServers } from './lib/linkice.mjs';
@@ -1156,6 +1157,8 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         launchClear: cleanClearTint(config.launchClear),
         handheld: cleanHandheld(config.handheld),
         favourites: cleanFavourites(config.favourites),
+        // the play view's card layouts per screen arrangement (shared/playlayouts.mjs, web/views/playzones.mjs)
+        playLayouts: cleanPlayLayouts(config.playLayouts),
         presence: config.presence !== false,
         // Settings › Online › "Daily usage statistics" (server/lib/usage.mjs): an opt-in – off unless switched on
         usageCount: config.usageCount === true,
@@ -1182,7 +1185,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     const allowed = {};
     // No path-like keys here: emulatorPaths decides which program /launch runs, libraryFolders which folders are
     // scanned (set via /api/library/folders). Neither may be writable by a plain config POST.
-    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'starAsk', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'usageCount', 'usageAsk', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff']) {
+    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'starAsk', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'usageCount', 'usageAsk', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff', 'playLayouts']) {
       if (k in body) allowed[k] = body[k];
     }
     // Discord Rich Presence (server/lib/discordactivity.mjs): on unless switched off
@@ -1223,6 +1226,9 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     if ('handheld' in allowed) allowed.handheld = cleanHandheld(allowed.handheld);
     // the starred cosmetics (shared/favourites.mjs): ids per kind only – what they are is the catalog's business
     if ('favourites' in allowed) allowed.favourites = cleanFavourites(allowed.favourites);
+    // the play view's layouts (shared/playlayouts.mjs): known cards, zones and arrangements only, widths clamped, at most
+    // 12 named ones – anything else in it is dropped
+    if ('playLayouts' in allowed) allowed.playLayouts = cleanPlayLayouts(allowed.playLayouts);
     if ('nag' in allowed) {
       const n = allowed.nag;
       if (!n || typeof n !== 'object' || Array.isArray(n)) delete allowed.nag;

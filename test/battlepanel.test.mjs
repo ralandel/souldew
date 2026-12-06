@@ -19,11 +19,11 @@ test('battle helper folded in or not, remembered per profile (#10) – in the pl
   // one button on the panel: fold it in / out (the dock is its one place – no left / right any more)
   assert.match(panel, /aria-expanded=\$\{!collapsed\} onClick=\$\{\(\) => onPrefs\(\{ collapsed: !collapsed \}\)\}/);
   assert.doesNotMatch(panel, /onPrefs\(\{ side/);
-  // the play view hands the choice over and puts the panel in the dock's battle section
+  // the play view hands the choice over and puts the panel in its card (views/playzones.mjs)
   const play = src('play.mjs');
   assert.match(play, /const \[panelPrefs, setPanelPrefs\] = useBattlePanelPrefs\(\);/);
   assert.match(play, /collapsed=\$\{panelPrefs\.collapsed\} onPrefs=\$\{setPanelPrefs\}/);
-  assert.match(play, /\{ id: 'battle', label: t\('battle\.title', 'Battle'\), icon: 'bolt', node: battleEl/);
+  assert.match(play, /battle: card\('battle', battleEl, \{ dot: 'live' \}\)/);
 });
 
 test('the battle helper, team and savestates judge by the running game\'s generation, not the system\'s', () => {

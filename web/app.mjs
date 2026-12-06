@@ -8,6 +8,7 @@ import { setLang, guessLang, t, onLangChange } from './lib/i18n.mjs';
 import { applyTheme, applyStoredTheme } from './lib/theme.mjs';
 import { applySkin, refreshPack, setPackAccessProvider, devPackAccess } from './lib/cosmetics/index.mjs';
 import { initFavourites } from './lib/favourites.mjs';
+import { initPlayLayouts } from './lib/playlayouts.mjs';
 import { initHandheld, prewarm as prewarmHandheld } from './lib/handheld/look.mjs';
 import { primeAudio } from './lib/handheld/steady.mjs';
 import { detectLayout, resolveHotkeys, accelerator } from './lib/controls.mjs';
@@ -570,6 +571,7 @@ function App() {
       // souldew+: the chosen skin is remembered now and shows as soon as the pack is loaded and verified (in the background)
       applySkin(s.config?.skin);
       initFavourites(s.config?.favourites); // the starred looks in the cosmetics pickers
+      initPlayLayouts(s.config?.playLayouts); // the play view's card layouts per screen arrangement
       initHandheld(s.config?.handheld); // "Your handheld" in the launch animation (a local setting)
       prewarmHandheld(); // three.js and the sticker atlas at idle, so the first launch spends no time loading them
       primeAudio(); // the audio service in the background: the game's first sound then doesn't freeze its start (steady.mjs)

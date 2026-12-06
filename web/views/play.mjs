@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef, useCallback } from '/vendor/htm-preact.mjs';
 import { useApp, Led, saveDiagnostics, copy } from '../lib/ui.mjs';
 import { bridgeState } from '../lib/livebridge.mjs';
-import { IS_MAC, IS_WIN, PLATFORM } from '../lib/platform.mjs';
+import { IS_MAC, IS_WIN, PLATFORM, shortcut } from '../lib/platform.mjs';
 import { diag } from '../lib/diag.mjs';
 import { Icon } from '../lib/icons.mjs';
 import { t, ago } from '../lib/i18n.mjs';
@@ -20,7 +20,7 @@ import { PlayHome } from './playhome.mjs';
 import { PartyGrid } from './party.mjs';
 import { PartnerScreens, PartnerTiles, usePartnerLayout, useScreenShare } from './partnerscreen.mjs';
 import { StatePanel, SaveAge, useSaveGuard, describeState, stateInfo, slotName, SHOT, MANUAL_SLOTS, AUTO_SLOT, otherCoreText, BROWSER_GB_CORE } from './savestates.mjs';
-import { RunStrip, LinkedPairs, GroupTrack, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
+import { RunStrip, LinkedPairs, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
 import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romWramNow, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
 import { FeatureCheck, romFeatures } from '/shared/live/features.mjs';
 import { gymCapsFamily, hgssCaps, trialsPassed } from '/shared/routes.mjs';
@@ -49,9 +49,13 @@ import { rpsFor } from '../lib/worldrps.mjs';
 import { leadOf } from '/shared/worldicons.mjs';
 import { linkAllowed, linkedText, reasonText as linkReason, linkUnavailable, LinkBar, LINK_ASKS } from './linkplay.mjs';
 import { claimPad } from '../lib/padnav.mjs';
-import { dockSide, dockHeight, pictureFor, rightDockWidth, BAR_H, DOCK_W } from '../lib/playlayout.mjs';
-import { Dock, LiveStatus, SlowChip, FfScaleChip, AttentionCard, useAttention, useDockFold, useSize, revealIn } from './playdock.mjs';
-import { useOverviewWindow, useOverviewFold, useOverviewSync } from '../lib/overview.mjs';
+import { playPlan, BAR_H, GAP, STRIP_H } from '../lib/playlayout.mjs';
+import { LiveStatus, SlowChip, FfScaleChip, AttentionCard, useAttention, useDockFold, useSize, revealIn } from './playdock.mjs';
+import { useUndock, useOverviewSync } from '../lib/overview.mjs';
+import { Zones, zoneItems, gridStyle, cardLabel, CARD_ICON, useArrange, EditBar, UndockMenu, AwayPill, FoldedStrip, undockGroups } from './playzones.mjs';
+import { PartnerRelay } from './partnerrelay.mjs';
+import { usePlayLayouts, savePlayLayouts } from '../lib/playlayouts.mjs';
+import { arrangementOf, presetFor, withCustom, withoutCustom, applyCustom, groupOfCard } from '/shared/playlayouts.mjs';
 import { TURBO_AUDIO, TURBO_AUDIO_EVENT, readTurboAudio, writeTurboAudio } from './settings/play.mjs';
 import { settingsLink } from '../lib/settingsindex.mjs';
 import { shinyThreshold } from '/shared/shiny.mjs';
@@ -409,10 +413,10 @@ export function GameSession({ session, mode }) {
   const area = useSize(bodyRef);
   const barRef = useRef(null);
   const barSize = useSize(barRef);
-  const dockRef = useRef(null);
-  // the run overview in a window of its own (lib/overview.mjs, the dock's "Open in a window"): the dock folds away while it is open
-  const overview = useOverviewWindow();
-  const [folded, setFolded] = useOverviewFold(useDockFold(), overview.open);
+  // the play view's areas in windows of their own (lib/overview.mjs: "Everything but the game" or one area – on another
+  // screen if you like); the cards folded to their strip (⌘I / Ctrl+I, remembered on this computer)
+  const undock = useUndock();
+  const [folded, setFolded] = useDockFold();
   const attn = useAttention();
   const pl = usePartnerLayout();
   const [statesVer, setStatesVer] = useState(0); // bumped after every save → the open panel reads the list again
@@ -2030,19 +2034,12 @@ export function GameSession({ session, mode }) {
   partnersShownRef.current = partnersShown;
   // (a partner in a battle: the strip under their picture – live tracking's view of it)
   const tgBelow = tg ? (slot, where) => html`<${BattleStrip} slot=${slot} variant=${where} />` : null;
-  // The dock (views/playdock.mjs): right of a tall picture, under a wide one – the side where the picture comes out
-  // bigger (lib/playlayout.mjs), decided anew whenever the play area or the game's layout changes.
-  const dockH = dockHeight(Math.max(1, slots.length));
-  const side = dockSide(area, arn, { dockH });
-  const pic = full && area ? pictureFor(area, arn, side, { dockH, folded }) : null;
-  // next to a tall picture with room to spare the dock widens and the partners' games get a column of their own – sized
-  // with the dock open, so it never changes while you play (a battle, folding)
-  const open = full && area ? pictureFor(area, arn, side, { dockH }) : null;
-  const dockW = side === 'right' && partnersShown && open ? rightDockWidth(area, Math.max(open.w, barSize?.w || 0)) : DOCK_W;
-  const wide = dockW >= DOCK_W + 220;
-  // folding a dock that gives the picture nothing (it is limited the other way) leaves everything where it was
-  const keep = folded && pic && open && pic.w === open.w && pic.h === open.h;
-  const hereArea = isRun && here && doc && manifest ? areaOfHere(doc, manifest, genOfRun(manifest, runData), here) : null;
+  // The cards around the game (views/playzones.mjs): the arrangement's layout (shared/playlayouts.mjs) – one per screen
+  // arrangement, switching by itself with the screens; sized below, once the cards are known (lib/playlayout.mjs).
+  const arr = arrangementOf(target.system, layout, layout3ds);
+  const layouts = usePlayLayouts();
+  // "Arrange" (views/playzones.mjs): the draft layout while it is open; a card's "Open in a window" sends its area there
+  const arrange = useArrange({ arr, layouts, save: savePlayLayouts, onUndockCard: undock.available ? (id) => undock.open(groupOfCard(id)) : null });
   // the level cap against your strongest Pokémon (as RunStrip shows it) – for the strip's dot and the attention card
   const capNow = (() => {
     if (!isRun || !doc || !manifest || doc.get('run:status', null) || !getRules(doc, manifest).levelCaps) return null;
@@ -2266,37 +2263,53 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
     const id = setInterval(sync, 400);
     return () => clearInterval(id);
   }, [phase, isRun, doc, me]);
-  // a battle starts while the dock is folded: its helper is one click away
+  // a battle starts while the cards are folded, or while the battle helper is in a window of its own: one line over the
+  // game says so (folded: one click away)
   const battleKey = battle?.enemy ? `${battle.kind}:${battle.enemy.species}:${battle.enemy.level}` : null;
   const battleSeen = useRef(null);
+  const battleAway = undock.away('battle');
   useEffect(() => {
     const prev = battleSeen.current;
     battleSeen.current = battleKey;
-    if (!battleKey || prev || !folded || overview.open || mode !== 'full') return; // (the overview window shows it already)
+    if (!battleKey || prev || !(folded || battleAway) || mode !== 'full') return;
     const f = battle.enemy;
-    attnShow({ kind: 'battle', section: 'battle', title: battle.kind === 'trainer' ? t('attn.trainer', 'Trainer battle: {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level })
-      : t('attn.wild', 'Wild {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level }), text: t('attn.battleHelp', 'The battle helper is ready in the panel.') });
+    attnShow({ kind: 'battle', section: battleAway ? null : 'battle', title: battle.kind === 'trainer' ? t('attn.trainer', 'Trainer battle: {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level })
+      : t('attn.wild', 'Wild {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level }),
+    text: battleAway === 'all' ? t('attn.battleCompanion', 'The battle helper is in the companion window.') : battleAway ? t('attn.battleWindow', 'The battle helper is in its own window.')
+      : t('attn.battleHelp', 'The battle helper is ready in the panel.') });
   }, [battleKey]);
-  // the overview window mirrors the dock (lib/overview.mjs): what it shows goes there while it is open
-  useOverviewSync(overview.open, { doc, manifest, runData, me, live: { label: target.label, isRun, here, liveOn: liveState.status === 'live', status: liveState.status,
-    game: liveRef.current?.entry || null, gen: gameGen, battle: battle?.enemy ? battle : null, mine: myParty, liveGame, noMoves: features?.moves === 'no', noItems: features?.items === 'no' } });
+  // the area windows mirror the cards (lib/overview.mjs): what they show goes there while one is open; "Back to the
+  // main window" from one of them comes back as an action
+  useOverviewSync(undock.any, { doc, manifest, runData, me, live: { label: target.label, isRun, here, liveOn: liveState.status === 'live', status: liveState.status,
+    game: liveRef.current?.entry || null, gen: gameGen, battle: battle?.enemy ? battle : null, mine: myParty, liveGame, noMoves: features?.moves === 'no', noItems: features?.items === 'no',
+    online: onlineSlots ? [...onlineSlots].sort() : [], system: target.system, partners: partnersShown } }, (a) => {
+    if (a.action === 'redock') undock.close(a.group);
+  });
+  // Arrange: Esc cancels (the bar has the keyboard while it is open – the game keeps running)
+  useEffect(() => {
+    if (!arrange.editing) return undefined;
+    // (first, in the capture phase – the page's own Esc handling must not take it; an open menu closes first)
+    const esc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.session .zmenu')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      arrange.cancel();
+      focusGame();
+    };
+    addEventListener('keydown', esc, true);
+    return () => removeEventListener('keydown', esc, true);
+  }, [arrange.editing]);
 
-  // ---- the dock's parts ------------------------------------------------------------------------------------------------
-  const head = html`<div class="dock-title"><b class="ellipsis" title=${target.label}>${target.label}</b>
-      ${phase === 'running' && html`<${SaveAge} savedAt=${guard.savedAt} hasSave=${guard.hasSave} dirty=${guard.dirty} />`}</div>
-    ${isRun && html`<button class="btn small ghost" onClick=${() => navigate('soullink', { run: target.runId })}><${Icon} name="link" size=${14} />${t('play.board', 'Board')}</button>`}
-    ${overview.available && html`<button class="btn icon ghost" title=${t('overview.openHint', 'Open this panel in a window of its own – drag it to another screen')} aria-label=${t('overview.open', 'Open in a window')}
-      onClick=${() => { overview.openWindow(); focusGame(); }}><${Icon} name="popout" size=${14} /></button>`}
-    <button class="btn icon ghost" title=${t('play.close', 'Close game')} aria-label=${t('play.close', 'Close game')} onClick=${actions.close}><${Icon} name="close" size=${14} /></button>`;
+  // ---- the cards ---------------------------------------------------------------------------------------------------
   const placeEl = html`
     ${slow && html`<${SlowChip} slow=${slow} isDs=${isDs} native=${nativeOn} onClose=${() => { setSlow(null); focusGame(); }} />`}
     ${ffHint && html`<${FfScaleChip} hint=${ffHint} onClose=${() => { setFfHint(null); focusGame(); }} onNever=${ffHintNever} />`}
-    <${LocationSign} here=${here} live=${liveState.status === 'live'} isRun=${isRun} game=${liveRef.current?.entry} />
-    ${isRun && names && html`<${RunStrip} mine=${myParty} onRules=${() => setRulesOpen(true)} />`}`;
+    <${LocationSign} here=${here} live=${liveState.status === 'live'} isRun=${isRun} game=${liveRef.current?.entry} />`;
+  const capEl = isRun && names && html`<${RunStrip} mine=${myParty} onRules=${() => setRulesOpen(true)} />`;
   const battleEl = battle?.enemy && html`<${BattlePanel} battle=${battle} mine=${myParty} gen=${gameGen} game=${liveGame} isRun=${isRun}
     collapsed=${panelPrefs.collapsed} onPrefs=${setPanelPrefs} hitsOpen=${panelPrefs.hits} noMoves=${features?.moves === 'no'} />`;
   const groups = isRun && names && !solo && !isTogether(manifest);
-  const teamEl = html`
+  const liveEl = html`
     <${LiveStatus} status=${liveState.status} phase=${phase} names=${names} me=${me} others=${others}
       onResync=${isRun && !isTogether(manifest) && ['live', 'searching'].includes(liveState.status) ? resync : null}
       extra=${html`${worldOk && worldSupported && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} follow=${followOn} onFollow=${worldOwnFollow ? setFollowOn : null} />`}
@@ -2311,58 +2324,94 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       : t('play.liveHackSolo', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon.')}</span>`}
     ${ctrUpdateNote(ctrUpdate, liveState.status === 'live') && html`<span class="small muted">${ctrUpdateNote(ctrUpdate, liveState.status === 'live')}</span>`}
     ${ballsNote && html`<p class="tiny muted balls-note" role="note">${solo ? t('play.ballsNoteSolo', 'Before your first Poké Balls nothing counts.')
-      : t('play.ballsNote', 'Before your first Poké Balls nothing counts for you – only a partner’s loss still takes your linked Pokémon along.')}</p>`}
-    ${groups && side === 'bottom'
-      ? html`<${GroupTrack} mine=${myParty} gen=${gameGen} here=${hereArea} />`
-      : isRun && names
-        ? html`<${LinkedPairs} mine=${myParty} gen=${gameGen} compact=${!!battle?.enemy} />`
-        : liveState.status !== 'unsupported' && liveState.status !== 'hack' && liveState.status !== 'romdata' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout=${side === 'bottom' ? 'row' : 'grid'}
-          accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${features?.items === 'no'} />`}`;
-  // the link session (trades and battles, views/linkplay.mjs): its bar lives in the dock while the game is big – first on
-  // the right, next to the place at the bottom; the folded strip shows its dot (and a question waits over the game)
+      : t('play.ballsNote', 'Before your first Poké Balls nothing counts for you – only a partner’s loss still takes your linked Pokémon along.')}</p>`}`;
+  const teamEl = isRun && names
+    ? html`<${LinkedPairs} mine=${myParty} gen=${gameGen} compact=${!!battle?.enemy} />`
+    : liveState.status !== 'unsupported' && liveState.status !== 'hack' && liveState.status !== 'romdata' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout="grid"
+      accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${features?.items === 'no'} />`;
+  // the link session (trades and battles, views/linkplay.mjs): its bar goes first where "Who is playing" is; a question
+  // waits over the game while the cards are folded (or all in windows of their own)
   const linkOn = !!(linkPlay && linkSessions && linkPlay.phase !== 'idle');
   const raidShown = isRun && !solo ? raidShownNow : null;
   const linkAsks = linkOn && LINK_ASKS.includes(linkPlay.phase);
   const linkSec = linkOn && { id: 'link', label: t('linkplay.title', 'Link'), icon: 'link', node: html`<${LinkBar} inline />`, dot: linkAsks ? 'warn' : 'live' };
-  // a raid (views/raid.mjs): first in the dock while there is one to show – the invite, the pool, the result
+  // a raid (views/raid.mjs): first there too while there is one to show – the invite, the pool, the result
   const raidSec = raidShown && { id: 'raid', label: t('raid.title', 'Raid'), icon: 'bolt', node: html`<${RaidDock} species=${battle?.kind === 'trainer' ? battle.enemy?.species : null} gen=${gameGen} />`, dot: raidShown.asks ? 'warn' : 'live' };
-  const placeSec = { id: 'place', label: t('dock.place', 'Place and rules'), icon: 'map', node: placeEl,
-    dot: capNow?.state === 'over' ? 'bad' : capNow?.state === 'at' || capNow?.state === 'near' || slow || ffHint ? 'warn' : '' };
-  const sections = [
-    raidSec,
-    ...(side === 'bottom' ? [placeSec, linkSec] : [linkSec, placeSec]),
-    battleEl && { id: 'battle', label: t('battle.title', 'Battle'), icon: 'bolt', node: battleEl, dot: 'live' },
-    { id: 'team', label: groups ? t('pairs.titleGroup', 'Linked groups') : t('play.yourTeam', 'Your team'), icon: groups ? 'link' : 'ball',
-      node: html`<div class="screen dock-screen">${teamEl}</div>` },
-    partnersShown && { id: 'partners', label: t('ps.screens', 'Partner screens'), icon: 'eye',
-      node: html`<${PartnerTiles} link=${link} system=${target.system} side=${side} pl=${pl} below=${tgBelow}
-        box=${wide ? { w: dockW - DOCK_W - 12, h: (area?.h || 600) - 40 } : { w: DOCK_W, h: 380 }} />` },
-  ].filter(Boolean);
-  const who = partnersShown ? others.map((s) => ({ slot: s, name: names[s]?.name || s.toUpperCase(), on: !!onlineSlots?.has(s) })) : [];
-  const showAttn = (item) => {
-    setFolded(false);
-    requestAnimationFrame(() => requestAnimationFrame(() => revealIn(dockRef.current, item.section, item.area)));
+  const groupCtx = { groups: !!groups, players: slots.length };
+  const card = (id, node, extra = {}) => ({ label: cardLabel(id, groupCtx), icon: id === 'team' && !groups ? 'ball' : CARD_ICON[id], node: node || null, ...extra });
+  // every card this game can have (null: not this game's – the level cap outside a run, the partners in a solo run)
+  const cards = {
+    place: card('place', here || liveState.status === 'live' || slow || ffHint ? placeEl : null, { dot: capNow?.state === 'over' ? 'bad' : capNow?.state === 'at' || capNow?.state === 'near' || slow || ffHint ? 'warn' : '' }),
+    cap: isRun && names ? card('cap', capEl) : null,
+    battle: card('battle', battleEl, { dot: 'live' }),
+    live: card('live', liveEl),
+    team: card('team', teamEl),
+    partners: partnersShown ? card('partners', null, { render: (box) => html`<${PartnerTiles} link=${link} system=${target.system} side="right" pl=${pl} below=${tgBelow} box=${box} cropAuto />` }) : null,
   };
-  // the stage is as wide as the picture (or the game bar, when that is wider), the dock right next to it
+  // the layout now (the draft while arranging), what each zone shows, and the sizes (lib/playlayout.mjs playPlan)
+  const editing = full && arrange.editing;
+  const preset = editing ? arrange.draft : presetFor(layouts, arr);
+  const items = zoneItems(preset, cards, undock.away, { editing });
+  const zonesOn = editing ? { left: true, right: true, bottom: true } : items.has;
+  const plan0 = full && area ? playPlan(area, arn, preset, zonesOn, { folded: folded && !editing, strip: editing && !items.bottom.length ? 76 : STRIP_H, stageMin: barSize?.w || 0 }) : null;
+  const plan = plan0 && { ...plan0, mid: plan0.kind === 'band' && (editing || items.has.bottom) };
+  const pic = plan?.pic?.w ? plan.pic : null;
+  const allAway = undock.has('all');
+  const pill = allAway && undock.list.find((x) => x.group === 'all');
+  const extras = [raidSec, linkSec].filter(Boolean);
+  // the bars over the game when nothing shows them: folded, everything in the companion window, or no zone at all
+  const barsOnStage = full && !editing && (folded || plan?.kind === 'solo');
+  const who = partnersShown ? others.map((s) => ({ slot: s, name: names[s]?.name || s.toUpperCase(), on: !!onlineSlots?.has(s) })) : [];
+  const stripSections = [...extras, ...['place', 'cap', 'battle', 'live', 'team', 'partners']
+    .filter((id) => cards[id] && (cards[id].node || cards[id].render) && !preset.hidden.includes(id) && !undock.away(id)).map((id) => ({ id, ...cards[id] }))];
+  const showAttn = (item) => {
+    const away = item.section ? undock.away(item.section) : null;
+    if (away) return undock.open(away); // (to the front of its screen)
+    setFolded(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => revealIn(bodyRef.current, item.section, item.area)));
+  };
+  const head = html`<div class="dock-title"><b class="ellipsis" title=${target.label}>${target.label}</b>
+      ${phase === 'running' && html`<${SaveAge} savedAt=${guard.savedAt} hasSave=${guard.hasSave} dirty=${guard.dirty} />`}</div>
+    ${isRun && html`<button class="btn small ghost" onClick=${() => navigate('soullink', { run: target.runId })}><${Icon} name="link" size=${14} />${t('play.board', 'Board')}</button>`}
+    <button class="btn icon ghost" title=${t('arrange.openHint', 'Arrange the cards around the game')} aria-label=${t('arrange.title', 'Arrange')} onClick=${arrange.start}><${Icon} name="columns" size=${14} /></button>
+    ${undock.available && html`<${UndockMenu} groups=${undockGroups(cards)} ctx=${groupCtx} onOpen=${(g) => { undock.open(g); focusGame(); }} onArrange=${arrange.start} />`}
+    <button class="btn icon ghost" title=${t('play.close', 'Close game')} aria-label=${t('play.close', 'Close game')} onClick=${actions.close}><${Icon} name="close" size=${14} /></button>
+    ${!editing && plan && !plan.strip && html`<button class="btn icon ghost dock-fold" title=${`${t('dock.fold', 'Fold the panel')} (${shortcut('Mod+I')})`} aria-label=${t('dock.fold', 'Fold the panel')} aria-expanded="true"
+      onClick=${() => setFolded(true)}><${Icon} name=${plan.kind === 'band' ? 'chevDown' : 'panelRight'} size=${16} /></button>`}`;
+  // the stage is as wide as the picture (or the game bar, when that is wider); the zones around it (views/playzones.mjs)
   const stageW = pic ? Math.max(pic.w, barSize?.w || 0) : 0;
-  const sizes = pic ? `--pic-w:${pic.w}px;--pic-h:${pic.h}px;--stage-w:${stageW}px;--dock-w:${dockW}px;--dock-h:${dockH}px;--bar-h:${BAR_H}px` : '';
-  return html`<div class=${`session ${mode} ${full ? `dock-${side} ${folded ? 'dock-folded' : ''} ${keep ? 'dock-keep' : ''} ${pic ? 'sized' : ''}` : ''} ${fs && full ? 'is-fs' : ''} ${isDs ? 'ds' : ''}`} data-v=${docVersion} style=${sizes}>
+  const sizes = pic ? `--pic-w:${pic.w}px;--pic-h:${pic.h}px;--stage-w:${stageW}px;--bar-h:${BAR_H}px` : '';
+  return html`<div class=${`session ${mode} ${full ? `zl-${plan?.kind || 'cols'} ${folded ? 'dock-folded' : ''} ${pic ? 'sized' : ''} ${editing ? 'arranging' : ''}` : ''} ${fs && full ? 'is-fs' : ''} ${isDs ? 'ds' : ''}`}
+    data-v=${docVersion} style=${sizes} role=${editing ? 'dialog' : undefined} aria-modal=${editing ? 'true' : undefined} aria-label=${editing ? t('arrange.title', 'Arrange') : undefined}>
     <div class="mini-head">
       <${Led} on=${phase === 'running' && !paused} color="green" /><span class="grow ellipsis">${target.label}</span>
       ${btn('close', t('play.close', 'Close game'), actions.close)}
     </div>
-    <div class="session-body" ref=${bodyRef}>
-      <div class="session-stage">
+    ${full && (editing || pill || (plan?.kind === 'solo' && !folded)) && html`<div key="top" class=${`session-top ${editing ? 'arranging' : ''}`}>
+      ${editing ? html`<${EditBar} edit=${arrange} layouts=${layouts} cards=${cards}
+        onSaveCustom=${(name, p) => savePlayLayouts(withCustom(layouts, name, p))}
+        onApplyCustom=${(id) => arrange.setDraft(presetFor(applyCustom(layouts, arr, id), arr))}
+        onDeleteCustom=${(id) => savePlayLayouts(withoutCustom(layouts, id))} />`
+        : html`${plan?.kind === 'solo' && !folded && html`<div class="solo-head dock-head">${head}</div>`}
+          ${pill && html`<${AwayPill} display=${pill.display} displays=${pill.displays} onBack=${() => undock.close('all')} />`}`}
+    </div>`}
+    <div class="session-body" key="body" ref=${bodyRef} style=${full && plan ? gridStyle(plan, GAP) : ''}>
+      <div class="session-stage" key="stage">
         ${screenEl}
         ${barEl}
         ${statesOpen && full && html`<${StatePanel} id=${target.stateId} core=${core} gen=${gameGen} version=${statesVer} selected=${sel}
           onClose=${closeStates} onSave=${(n) => actions.quicksave(n)} onLoad=${(n) => { setStatesOpen(false); actions.quickload(n); }} />`}
-        ${full && folded && linkAsks && html`<${LinkBar} stage />`}
-        ${full && folded && !linkAsks && raidShown && (raidShown.asks || raidShown.over || raidShown.phase === 'countdown') && html`<${RaidDock} stage species=${battle?.enemy?.species} gen=${gameGen} />`}
-        ${full && html`<${AttentionCard} attn=${attn} onShow=${showAttn} />`}
+        ${barsOnStage && linkAsks && html`<${LinkBar} stage />`}
+        ${barsOnStage && !linkAsks && raidShown && (raidShown.asks || raidShown.over || raidShown.phase === 'countdown') && html`<${RaidDock} stage species=${battle?.enemy?.species} gen=${gameGen} />`}
+        ${full && !editing && html`<${AttentionCard} attn=${attn} onShow=${showAttn} />`}
+        ${editing && html`<div class="stage-label" aria-hidden="true"><span class="sl-pill"><b>${t('arrange.game', 'Game')}</b><span>${t('arrange.gameHint', 'stays in the middle and keeps running while you arrange')}</span></span></div>`}
       </div>
-      ${full && html`<${Dock} side=${side} folded=${folded} onFold=${setFolded} head=${head} sections=${sections} who=${who} dockRef=${dockRef} wide=${wide} />`}
-      ${partnersShown && html`<${PartnerScreens} link=${link} system=${target.system} pl=${pl} below=${tgBelow} />`}
+      ${full && plan && html`<${Zones} key="zones" kind=${plan.kind} preset=${preset} items=${items} cards=${cards} head=${head} extras=${extras}
+        onBack=${(g) => undock.close(g)} edit=${editing ? arrange : null} plan=${plan} groupCtx=${groupCtx} />`}
+      ${full && plan?.strip && html`<${FoldedStrip} key="strip" side=${plan.strip} sections=${stripSections} who=${who} onUnfold=${() => setFolded(false)}
+        onOpen=${(id) => showAttn({ section: id })} />`}
+      ${partnersShown && !undock.away('partners') && html`<${PartnerScreens} key="pwins" link=${link} system=${target.system} pl=${pl} below=${tgBelow} />`}
+      ${partnersShown && undock.away('partners') && html`<${PartnerRelay} key="relay" link=${link} slots=${others} />`}
       ${giftFor && html`<${GiftDialog} slot=${giftFor} onClose=${() => { setGiftFor(null); focusGame(); }} />`}
       ${manualFor && me && html`<${EncounterModal} area=${manualFor.area} slot=${me} species=${manualFor.species} onClose=${manualDone} />`}
       ${watchFor && html`<${WatchModal} slot=${watchFor} onClose=${() => { setWatchFor(null); focusGame(); }} />`}
@@ -2374,7 +2423,6 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       <span class="mini-open-label"><${Icon} name="play" size=${14} />${t('play.backToGame', 'Back to the game')}</span></button>`}
   </div>`;
 }
-
 /**
  * "Wild X not caught – mark an area as spent?" – a question over the game that never stops it. Offers the open
  * areas; in games without a curated route list also every other place of the game (an area there only exists
