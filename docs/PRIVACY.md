@@ -78,7 +78,7 @@ The code: [`web/lib/presence.mjs`](../web/lib/presence.mjs) (when a game runs) a
 ## Daily usage count
 
 **Off unless you switch it on** (since 3.2 its own switch – Settings › Online › “Help with anonymous daily usage
-statistics”; off for earlier installs too, until 3.1 it ran under the “playing now” switch). Since 3.2.3 the app asks
+statistics”; off for earlier installs too, until 3.1 it ran under the “playing now” switch). Since 3.3 the app asks
 once (shared/usageask.mjs): after the welcome tour or the update, “Yes, count me in” / “No thanks”; closing it is no
 answer and it asks at most once more, a week later. Then
 once a day souldew counts that it was used – so the team can see how many people use it, which versions and systems,
@@ -132,7 +132,7 @@ Settings › Online › **“Help with anonymous daily usage statistics”** –
 For completeness – none of these carry anything about you beyond the request itself:
 
 - **Updates:** at start and every four hours the desktop app downloads the signed `latest.json` of the newest release
-  to see whether there is a new version. Since 3.2.3 it asks `api.souldew.app/update/latest.json?v=…&os=…&arch=…&k=start|poll`
+  to see whether there is a new version. Since 3.3 it asks `api.souldew.app/update/latest.json?v=…&os=…&arch=…&k=start|poll`
   first – the bot passes on GitHub's signed file unchanged and keeps only daily totals by version, system, processor
   and kind (no IP, no id, no single requests; 400 days; Art. 6(1)(f) GDPR) – and GitHub
   (`github.com/souldewapp/souldew/releases/latest/download/latest.json`) when that doesn't answer or doesn't verify. Switch: Settings › About › **“Check for updates automatically”** (`"updateCheck": false` in `config.json`;

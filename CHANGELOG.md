@@ -2,8 +2,29 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
-## 3.2.3
+## 3.3.0
 
+- **The game in the middle again.** The big play view puts the game exactly in the middle: left the place with every
+  player's catch status, the level cap & rules and the battle helper; right who is playing, the linked pairs and your
+  partners' streams. DS and 3DS side by side (and other wide pictures): the game on top over the whole width, the cards
+  under it – left ones left, right ones right. Narrow windows fall back to that by themselves.
+- **Arrange it your way.** "Arrange" lets you drag the cards between left, right and bottom, hide them, and drag the
+  column edges (keyboard works too). souldew keeps one layout per screen arrangement (DS stacked, DS side by side, GBA,
+  Game Boy, 3DS) and switches with the screens; save named layouts of your own. The game never reloads while you do.
+- **Second monitor.** Send everything but the game to a companion window laid out for its screen, or single areas
+  (partners, battle helper, linked pairs, place & rules) to windows of their own. Each window remembers where it was.
+  Partner streams go over without re-encoding, so three partners in a window cost almost nothing extra.
+- **Shared World in Diamond and Pearl.** Players of Diamond, Pearl and Platinum see each other walking in their game when
+  they're on the same map (US versions). Before souldew draws anyone it checks that what it reads agrees with itself –
+  if it can't confirm where you stand, it draws nobody rather than someone in the wrong place.
+- **The Shared World switch is never just gone.** In a SoulLink or Play together run with partners it stays visible and,
+  when it can't work, says why: another language, a ROM hack, a 3DS or Gen 5 game, the browser player, a trade or battle
+  running, a partner offline or playing a game with other maps. Cheats say why they're missing too.
+- **Save states after the fast player didn't start** (ticket #64): when an antivirus kept the fast player from starting
+  and the game ran in the browser emulator, every save state only said "another emulator core". Now it says what
+  happened, where to switch the fast player back on, and that the in-game save is fine – start the game and pick Continue.
+- Library: a link inside a library folder that points somewhere else is refused when a game is opened, as it already was
+  on import (#87, thanks Never-lab).
 - **One question: may souldew count you?** Since 3.2.0 the anonymous daily usage statistics are off unless you switch
   them on – and almost nobody found the switch. souldew now asks once, after the welcome tour or after this update:
   "Yes, count me in" or "No thanks". Closing the question is no answer: the statistics stay off and souldew asks at
