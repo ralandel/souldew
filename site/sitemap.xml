@@ -68,4 +68,28 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://souldew.app/community.html"/>
     <xhtml:link rel="alternate" hreflang="de" href="https://souldew.app/de/community.html"/>
   </url>
+  <url>
+    <loc>https://souldew.app/hub-rules.html</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://souldew.app/hub-rules.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://souldew.app/de/hub-rules.html"/>
+  </url>
+  <url>
+    <loc>https://souldew.app/de/hub-rules.html</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://souldew.app/hub-rules.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://souldew.app/de/hub-rules.html"/>
+  </url>
+  <url>
+    <loc>https://souldew.app/terms.html</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://souldew.app/terms.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://souldew.app/de/nutzungsbedingungen.html"/>
+  </url>
+  <url>
+    <loc>https://souldew.app/de/nutzungsbedingungen.html</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://souldew.app/terms.html"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://souldew.app/de/nutzungsbedingungen.html"/>
+  </url>
 </urlset>

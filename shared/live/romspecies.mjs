@@ -9,7 +9,7 @@
 // their RAM layout isn't the vanilla one either, so the live reader finds the party by searching for it and the map
 // through SaveBlock1 (shared/live/parse.mjs, location.mjs, web/views/play.mjs) – or says the hack isn't supported.
 
-import { hasMega, megaXY } from '../forms.mjs';
+import { hasMega, megaXY, hasAlola, formTypes } from '../forms.mjs';
 import { byteTable } from './charmap.mjs';
 import { listNdsFiles, ndsFile, parseNarc } from '../nds.mjs';
 import { gen5Messages } from './romloc.mjs';
@@ -335,6 +335,11 @@ const XY_STATS = {
  * Mewtwo's two are told apart by the official stats. The first entry of a name is the species itself, an entry of the
  * same stats or a smaller gain another form (Gigantamax, a regional form, a hack's own). → { [index]: form } (the form
  * numbers of shared/forms.mjs) merged with `species.forms` (named forms), or null when there are none. Never throws.
+ *
+ * The Alolan forms are named like their species too (Run & Bun, Unbound: "Sandshrew") and have the species' base stats
+ * give or take a few – their types tell them (3.2.2, as the mobile app's TestFlight build 16): with `base.keys`
+ * (romTypes().keys: the game's type ids → type keys) a further entry of a species with an Alolan form whose types are
+ * that form's (Ice/Steel for Sandshrew) is form 1. A Galarian form (Meowth: Steel) has other types and stays its species.
  */
 export function gen3Forms(rom, species, base) {
   try {
@@ -344,6 +349,16 @@ export function gen3Forms(rom, species, base) {
       return o >= 0 && o + 6 <= rom.length ? Array.from(rom.subarray(o, o + 6)) : null;
     };
     const sum = (a) => a.reduce((x, y) => x + y, 0);
+    // (the base stats struct keeps the two types at +6 and +7 – romtypes.mjs gbaBaseStats)
+    const typesAt = (i) => {
+      const o = base.offset + i * base.stride + 6;
+      return Array.isArray(base.keys) && o >= 0 && o + 2 <= rom.length ? [...new Set([base.keys[rom[o]], base.keys[rom[o + 1]]])] : null;
+    };
+    const alolan = (i, id) => {
+      const want = formTypes(id, 1, 7);
+      const got = typesAt(i);
+      return !!want && !!got && !got.some((k) => !k) && got.length === want.length && want.every((k) => got.includes(k));
+    };
     const first = new Map();
     const out = { ...(species.forms || {}) };
     for (let i = 1; i < species.map.length; i++) {
@@ -353,7 +368,12 @@ export function gen3Forms(rom, species, base) {
         first.set(id, i);
         continue;
       }
-      if (out[i] || !hasMega(id)) continue;
+      if (out[i]) continue;
+      if (hasAlola(id) && alolan(i, id)) {
+        out[i] = 1;
+        continue;
+      }
+      if (!hasMega(id)) continue;
       const s = stats(i);
       const s0 = stats(first.get(id));
       if (!s || !s0 || s.every((x) => !x)) continue;

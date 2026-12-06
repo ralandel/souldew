@@ -17,9 +17,9 @@ import { romTypes } from '../../shared/live/romtypes.mjs';
 import { gen5BattleCode } from '../../shared/live/battle5.mjs';
 import { romCaps } from '../../shared/live/romcaps.mjs';
 import { romBosses } from '../../shared/live/bosses.mjs';
-import { gbWramShift } from '../../shared/live/romwram.mjs';
-import { findEntry } from '../../shared/live/parse.mjs';
-import { identifyRom } from '../../shared/romid.mjs';
+import { gbWramShift, gbConfirm } from '../../shared/live/romwram.mjs';
+import { findEntry, gameLang } from '../../shared/live/parse.mjs';
+import { identifyRom, gbHeaderFacts } from '../../shared/romid.mjs';
 import { isQuetzal } from '../../shared/live/quetzal.mjs';
 import { crc32 } from '../../shared/checksum.mjs';
 import { resolveId } from './library.mjs';
@@ -28,7 +28,7 @@ import { identifyCtr } from '../../shared/ctr.mjs';
 import { ctrZonePlaces } from '../../shared/live/ctrzones.mjs';
 import { musicIndex } from '../../shared/ctr/musicindex.mjs';
 
-const VERSION = 33; // bump when romData() / ctrData() change what they find or the shape of the result (33: where a Black/White or Black 2/White 2 ROM of any language puts its battle code – the battle flag, shared/live/battle5.mjs, 32: the bosses kept in the result – fromRomCache dropped them, 31: the caps of a randomized GBA game whose parties UPR ZX wrote anew – 4 bytes after each, romcaps.mjs partySizes, 30: the bosses' trainer ids of FireRed/LeafGreen/Emerald – shared/live/bosses.mjs, 13: types and level caps from the ROM, 14: 3DS zone tables, 15: their header, 16: Gen 3 hacks with moved RAM, badge flags by the leaders' order, 17: Black/White zone headers, 18: catch rates with the types, the Game Boy enemy's status / catch rate / battle type moved with a hack's RAM, 19: the Game Boy map headers, Gen 3 map headers, Black 2/White 2 zone headers – the place sign checks the game's copy of the current map's header against them, 20: Yellow's map headers (249 maps) and its memory table entry found from its ROM header, 21: Gen 5 forms' types, 22: a 3DS game's music streams – shared/ctr/musicindex.mjs, 23: GBA species' abilities and the ability names – romtypes.mjs gbaAbilities, 24: an expanded GBA engine's species after a gap of left-out ones and its Megas / Primal forms – romspecies.mjs gen3Forms, 25: Pokémon Quetzal – its own party struct (`layout3`), place names, item names and one species table, not two, 26: level caps of a randomized game whose trainer classes were renamed – Gen 3 leaders by their badge flags, Diamond/Pearl/Platinum by class number, #70, 27: Gen 5 species by the ROM's names – a hack with Pokémon past 649 (Boundless Black 2) – and its item names, 28: Gen 3 caps by the base game's badge flags where a hack kept them – Light Platinum – and the champion of the league the badges lead to, 29: a hack's own level caps from its profile – Boundless Black 2)
+const VERSION = 35; // bump when romData() / ctrData() change what they find or the shape of the result (35: a Game Boy cart's region, global checksum and catalog language in the header, gbConfirm's answer (`gbCheck`) and the base stats with its types – another language read only with what its code confirms, the team's stats checked, 34: an expanded GBA engine's Alolan forms – romspecies.mjs gen3Forms tells them by their types, 33: where a Black/White or Black 2/White 2 ROM of any language puts its battle code – the battle flag, shared/live/battle5.mjs, 32: the bosses kept in the result – fromRomCache dropped them, 31: the caps of a randomized GBA game whose parties UPR ZX wrote anew – 4 bytes after each, romcaps.mjs partySizes, 30: the bosses' trainer ids of FireRed/LeafGreen/Emerald – shared/live/bosses.mjs, 13: types and level caps from the ROM, 14: 3DS zone tables, 15: their header, 16: Gen 3 hacks with moved RAM, badge flags by the leaders' order, 17: Black/White zone headers, 18: catch rates with the types, the Game Boy enemy's status / catch rate / battle type moved with a hack's RAM, 19: the Game Boy map headers, Gen 3 map headers, Black 2/White 2 zone headers – the place sign checks the game's copy of the current map's header against them, 20: Yellow's map headers (249 maps) and its memory table entry found from its ROM header, 21: Gen 5 forms' types, 22: a 3DS game's music streams – shared/ctr/musicindex.mjs, 23: GBA species' abilities and the ability names – romtypes.mjs gbaAbilities, 24: an expanded GBA engine's species after a gap of left-out ones and its Megas / Primal forms – romspecies.mjs gen3Forms, 25: Pokémon Quetzal – its own party struct (`layout3`), place names, item names and one species table, not two, 26: level caps of a randomized game whose trainer classes were renamed – Gen 3 leaders by their badge flags, Diamond/Pearl/Platinum by class number, #70, 27: Gen 5 species by the ROM's names – a hack with Pokémon past 649 (Boundless Black 2) – and its item names, 28: Gen 3 caps by the base game's badge flags where a hack kept them – Light Platinum – and the champion of the league the badges lead to, 29: a hack's own level caps from its profile – Boundless Black 2)
 const memo = new Map(); // ROM id → { result, failedAt? }
 /** A scan that failed is tried again after this long (a file a scanner held, a drive that slept). */
 const RETRY_FAILED_MS = (process.env.NODE_TEST_CONTEXT && Number(process.env.SLS_ROMDATA_RETRY_MS)) || 30000;
@@ -38,7 +38,13 @@ function opts(sharedDir) {
   if (!tables) {
     const j = (f) => JSON.parse(readFileSync(join(sharedDir, 'data', f), 'utf8'));
     const retail = new Set();
-    for (const g of j('catalog.json').games || []) for (const c of g.crc32 || []) retail.add(String(c).toUpperCase());
+    const retailLang = new Map(); // CRC32 → the catalog game's language (parse.mjs gameLang: a German Red is "POKEMON RED" too)
+    for (const g of j('catalog.json').games || []) {
+      for (const c of g.crc32 || []) {
+        retail.add(String(c).toUpperCase());
+        retailLang.set(String(c).toUpperCase(), gameLang(g.id));
+      }
+    }
     const gen3Index = [];
     for (const [k, v] of Object.entries(j('gen3_index_to_dex.json').map || {})) gen3Index[Number(k)] = v;
     const api = j('pokeapi.json');
@@ -48,7 +54,7 @@ function opts(sharedDir) {
       const k = past ? Object.keys(past).map(Number).sort((a, b) => a - b).find((x) => x >= gen) : undefined;
       return k !== undefined ? past[k] : api.types?.[id] || [];
     };
-    tables = { gen3Charset: j('charset_gen3.json'), gen4Chars: j('gen4.json').chars, retail, gen3Index, dexNames: api.names?.en || [], dexNamesOther: ['de', 'fr', 'es', 'it'].map((l) => api.names?.[l]).filter(Boolean), addresses: j('addresses.json'), maps: j('maps.json'), baseTypes, moveNames: ['en', 'de', 'fr', 'es', 'it'].map((l) => api.moves?.[l]).filter(Boolean), abilityNames: ['en', 'de', 'fr', 'es', 'it'].map((l) => api.abilities?.[l]).filter(Boolean) };
+    tables = { gen3Charset: j('charset_gen3.json'), gen4Chars: j('gen4.json').chars, retail, retailLang, gen3Index, dexNames: api.names?.en || [], dexNamesOther: ['de', 'fr', 'es', 'it'].map((l) => api.names?.[l]).filter(Boolean), addresses: j('addresses.json'), maps: j('maps.json'), baseTypes, moveNames: ['en', 'de', 'fr', 'es', 'it'].map((l) => api.moves?.[l]).filter(Boolean), abilityNames: ['en', 'de', 'fr', 'es', 'it'].map((l) => api.abilities?.[l]).filter(Boolean) };
   }
   return tables;
 }
@@ -67,14 +73,29 @@ export function romCrc(bytes) {
 export function romLight(u8, sharedDir) {
   const o = opts(sharedDir);
   let vanilla = false;
+  let crc = null;
   try {
-    vanilla = o.retail.has(romCrc(u8));
+    crc = romCrc(u8);
+    vanilla = o.retail.has(crc);
   } catch {
     // no checksum: treated as modified
   }
-  const h = identifyRom(u8.subarray(0, 0x200));
-  return { header: h?.system ? { system: h.system, code: h.code || '', title: h.title || '' } : null, vanilla };
+  return { header: romHeader(u8, vanilla ? o.retailLang.get(crc) : null), vanilla };
 }
+
+/**
+ * The header the memory table entry is found by (parse.mjs findEntry): system, game code, title – for a Game Boy cart
+ * also its region and global checksum, and the catalog game's language when the file is a retail ROM (`lang`).
+ */
+function romHeader(u8, lang = null) {
+  const h = identifyRom(u8.subarray(0, 0x200));
+  if (!h?.system) return null;
+  const gb = h.system === 'gb' || h.system === 'gbc' ? gbHeaderFacts(u8.subarray(0, 0x200)) : null;
+  return { system: h.system, code: h.code || '', title: h.title || '', ...(gb ? { region: gb.region, checksum: gb.checksum, ...(lang ? { lang } : {}) } : {}) };
+}
+
+/** findEntry's answer for a ROM header (romHeader). */
+const entryOf = (o, header) => (header ? findEntry(o.addresses, { platform: header.system, ...header }) : null);
 
 /**
  * All results for a ROM's bytes: { data (locations or null), species, wram, gbMaps, types, caps, capsWhy, items, moves,
@@ -84,7 +105,8 @@ export function romLight(u8, sharedDir) {
  */
 export function romData(u8, sharedDir, { step = () => {}, light = null } = {}) {
   const o = opts(sharedDir);
-  const vanilla = (light || romLight(u8, sharedDir)).vanilla;
+  const lit = light || romLight(u8, sharedDir);
+  const vanilla = lit.vanilla;
   step();
   const data = romLocations(u8, o);
   if (data) data.vanilla = vanilla;
@@ -116,9 +138,11 @@ export function romData(u8, sharedDir, { step = () => {}, light = null } = {}) {
   const types = romTypes(u8, { gen3Charset: o.gen3Charset, speciesMap: species?.map ? species : null, vanillaIndex: o.gen3Index, baseTypes: o.baseTypes, moveMap: own.moves?.map || null, abilityNames: o.abilityNames });
   step();
   // an expanded engine's alternate forms are species of their own, mapped to their species by name: which of them are
-  // Megas and Primal forms (shown as such – the rules go by the species) comes from the base stats romTypes found
+  // Megas and Primal forms (shown as such – the rules go by the species) comes from the base stats romTypes found, which
+  // are Alolan forms from their types (3.2.2: Run & Bun and Unbound name them like the species – an Alolan Sandshrew read
+  // as a Kanto one)
   if (g3 && species.engine === 'expanded') {
-    const forms = gen3Forms(u8, species, types?.source?.baseStats != null ? { offset: types.source.baseStats, stride: types.source.stride } : null);
+    const forms = gen3Forms(u8, species, types?.source?.baseStats != null ? { offset: types.source.baseStats, stride: types.source.stride, keys: types.keys } : null);
     if (forms) species.forms = forms;
     step();
   }
@@ -126,9 +150,9 @@ export function romData(u8, sharedDir, { step = () => {}, light = null } = {}) {
   const c = romCaps(u8, { gen3Charset: o.gen3Charset, gen4Chars: o.gen4Chars });
   const caps = c.caps ? { caps: c.caps, leaders: c.leaders, final: c.final, badgeFlags: c.badgeFlags ?? null } : null;
   step();
-  // the header (system, game code, title): which memory table entry reads it (shared/live/features.mjs)
-  const h = identifyRom(u8.subarray(0, 0x200));
-  const header = h?.system ? { system: h.system, code: h.code || '', title: h.title || '' } : null;
+  // the header (system, game code, title – a Game Boy cart's region, checksum and language too): which memory table
+  // entry reads it (shared/live/features.mjs)
+  const header = lit.header || romHeader(u8);
   // an engine whose party struct isn't the base game's (Pokémon Quetzal: 104 bytes – shared/live/quetzal.mjs): the live
   // readers convert it (parse.mjs LiveTables.withRom)
   const layout3 = isQuetzal(header) ? 'quetzal' : null;
@@ -147,20 +171,35 @@ export function romData(u8, sharedDir, { step = () => {}, light = null } = {}) {
   } catch {
     battle5 = null;
   }
-  return { data, species, wram: vanilla ? null : gbShift(u8, o), gbMaps: gbMaps(u8, o), types, caps, capsWhy: caps ? null : c.why || null, ...own, header, vanilla, layout3, bosses, battle5 };
+  return { data, species, wram: vanilla ? null : gbShift(u8, o, header), gbCheck: gbCheck(u8, o, header), gbMaps: gbMaps(u8, o, header), types, caps, capsWhy: caps ? null : c.why || null, ...own, header, vanilla, layout3, bosses, battle5 };
+}
+
+/**
+ * A Game Boy cart of another language, or a Gen 1 cart that isn't the English one (findEntry `confirm`): which of the
+ * entry's addresses its code confirms (shared/live/romwram.mjs gbConfirm) – the live readers read nothing else of it.
+ */
+function gbCheck(u8, o, header) {
+  try {
+    const entry = header?.region !== undefined ? entryOf(o, header) : null;
+    if (!entry?.confirm) return null;
+    const id = String(entry.id).replace(/~.*$/, '');
+    return gbConfirm(u8, entry, o.maps.games?.[id]);
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Game Boy games: the ROM's map headers, which the live reader finds the game's copy of the current map's header by
  * (shared/live/romloc.mjs gbMapHeaders, shared/live/location.mjs readGen1/readGen2) – in every language.
  */
-function gbMaps(u8, o) {
+function gbMaps(u8, o, header) {
   // (on its own: whatever goes wrong here costs the place sign its check, never the rest of the ROM's data)
   try {
-    const h = identifyRom(u8.subarray(0, 0x200));
-    if (!h || (h.system !== 'gb' && h.system !== 'gbc')) return null;
-    const entry = findEntry(o.addresses, { platform: h.system, code: h.code, title: h.title });
-    const m = entry ? o.maps.games?.[entry.id] : null;
+    if (!header || (header.system !== 'gb' && header.system !== 'gbc')) return null;
+    const entry = entryOf(o, header);
+    // (another language's maps are the English game's: "gold_us~de" → gold_us)
+    const m = entry ? o.maps.games?.[String(entry.id).replace(/~.*$/, '')] : null;
     return m ? gbMapHeaders(u8, m.gen, o.maps.tables?.[`gen${m.gen}`]?.[m.table]) : null;
   } catch {
     return null;
@@ -182,11 +221,10 @@ function ownTables3(u8, o) {
 }
 
 /** Game Boy hacks: where the code says the party, the battle and the map variables are (shared/live/romwram.mjs). */
-function gbShift(u8, o) {
-  const h = identifyRom(u8.subarray(0, 0x200));
-  if (!h || (h.system !== 'gb' && h.system !== 'gbc')) return null;
-  const entry = findEntry(o.addresses, { platform: h.system, code: h.code, title: h.title });
-  return entry ? gbWramShift(u8, entry, o.maps.games?.[entry.id]) : null;
+function gbShift(u8, o, header) {
+  if (!header || (header.system !== 'gb' && header.system !== 'gbc')) return null;
+  const entry = entryOf(o, header);
+  return entry ? gbWramShift(u8, entry, o.maps.games?.[String(entry.id).replace(/~.*$/, '')]) : null;
 }
 
 /**
@@ -242,7 +280,7 @@ export const isCtrFile = (file) => Boolean(file) && isCtrExt(extname(file).slice
 /** What romDataFor finds when there's nothing to find – also the list of fields the disk cache must give back. */
 // (`failed`: why a scan gave no data – 'timeout' or 'error' –, with the header and `vanilla` of romLight where the file
 // could be read that far; null for a scan that worked)
-export const ROMDATA_NONE = Object.freeze({ data: null, species: null, wram: null, gbMaps: null, types: null, caps: null, capsWhy: null, items: null, moves: null, header: null, vanilla: null, music: null, layout3: null, bosses: null, battle5: null, failed: null });
+export const ROMDATA_NONE = Object.freeze({ data: null, species: null, wram: null, gbCheck: null, gbMaps: null, types: null, caps: null, capsWhy: null, items: null, moves: null, header: null, vanilla: null, music: null, layout3: null, bosses: null, battle5: null, failed: null });
 /** A disk-cache entry back into romDataFor's result (every field of ROMDATA_NONE – a missing one would be lost on the
  * next start, as the own types of Too Many Types were). */
 export const fromRomCache = (v) => Object.fromEntries(Object.keys(ROMDATA_NONE).map((k) => [k, v[k] ?? null]));

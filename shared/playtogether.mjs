@@ -43,8 +43,16 @@ const WORLD_FAMILY = {
   'pokemon-ruby': 'rs', 'pokemon-sapphire': 'rs', 'pokemon-ruby-de': 'rs', 'pokemon-sapphire-de': 'rs',
   'pokemon-emerald': 'e', 'pokemon-emerald-de': 'e',
   'pokemon-firered': 'frlg', 'pokemon-leafgreen': 'frlg', 'pokemon-firered-de': 'frlg', 'pokemon-leafgreen-de': 'frlg',
-  'pokemon-platinum': 'dppt', 'pokemon-heartgold': 'hgss', 'pokemon-soulsilver': 'hgss',
+  'pokemon-diamond': 'dppt', 'pokemon-pearl': 'dppt', 'pokemon-platinum': 'dppt', 'pokemon-heartgold': 'hgss', 'pokemon-soulsilver': 'hgss',
 };
+
+/**
+ * A game's Shared World family (WORLD_FAMILY) – by its catalog id, else the game it is a variant of – or null.
+ * Diamond, Pearl and Platinum are one family: their map headers 0–558 and every map matrix Diamond/Pearl have are the
+ * same (checked in the US ROMs: the names of all 559 headers, all 900 cells of the overworld matrix; Platinum
+ * rebuilt 23 of its blocks and adds headers 559–592), so a Pearl and a Platinum player on the same map see each other.
+ */
+export const worldFamily = (g) => (g ? WORLD_FAMILY[g.id] || WORLD_FAMILY[g.root] || null : null);
 
 /**
  * A player's game as the partners need to know it: { id (catalog id or null), gen, system, hack (a hack's name, or
@@ -84,8 +92,8 @@ export function linkWith(a, b) {
   if (!a || !b) return no('unknown');
   if (!TOGETHER_SYSTEMS.includes(a.system) || !TOGETHER_SYSTEMS.includes(b.system) || !sameLinkSystem(a.system, b.system)) return no('system');
   if (a.quetzal || b.quetzal) return no('hack');
-  const fa = WORLD_FAMILY[a.id] || WORLD_FAMILY[a.root];
-  const fb = WORLD_FAMILY[b.id] || WORLD_FAMILY[b.root];
+  const fa = worldFamily(a);
+  const fb = worldFamily(b);
   // (a hack of a known game keeps its maps – the overlay itself decides by the RAM it finds; here: likely)
   const world = !!fa && fa === fb;
   if (a.gen !== b.gen) {

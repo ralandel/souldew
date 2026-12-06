@@ -1,5 +1,6 @@
 // Settings › Online: sharing your screen with the other players, Discord live runs, "Show what I'm playing on Discord"
-// (lib/discordactivity.mjs) and the anonymous "playing now" count, the stream overlays' coffee hint.
+// (lib/discordactivity.mjs), the anonymous "playing now" count and the daily usage statistics (an opt-in, off by
+// default – server/lib/usage.mjs), the stream overlays' coffee hint.
 import { html } from '/vendor/htm-preact.mjs';
 import { t, currentLang } from '../../lib/i18n.mjs';
 import { api } from '../../lib/api.mjs';
@@ -10,6 +11,7 @@ import { Item, Group, Check, Elsewhere } from './parts.mjs';
 import { EDITION } from '/shared/edition.mjs';
 
 export function OnlineSection({ cfg, save, toast, reloadStatus }) {
+  const more = html`<a href=${LINKS.privacy} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); openExternal(currentLang() === 'de' ? LINKS.privacy : LINKS.privacyDocs); }}>${t('set.presenceMore', 'What exactly is sent')}</a>`;
   const coffee = async (on) => {
     try {
       await api.post('/api/stream', { coffee: on });
@@ -32,8 +34,11 @@ export function OnlineSection({ cfg, save, toast, reloadStatus }) {
         <${Check} checked=${cfg.discordArea !== false} disabled=${cfg.discordActivity === false} onChange=${(v) => save({ discordArea: v })}
           label=${t('set.discordArea', 'Show the area')} hint=${t('set.discordAreaHint', 'Where you are in the game, like “Route 104”.')} /><//>`}
       ${EDITION.presence && html`<${Item} id="presence"><label class="check"><input type="checkbox" checked=${cfg.presence !== false} onChange=${(e) => save({ presence: e.target.checked })} /><span>${t('set.presence', 'Count me in “playing now” (anonymous)')}
-        <span class="hint">${t('set.presenceHint2', 'Only while a game runs: system, mode (solo, Nuzlocke, SoulLink or Play together) and app version with a random id, for the player count on the souldew Discord. And once a day an anonymous “souldew was used today” for the team’s statistics (version, system, week of first use, how many recent days) – no name, no game, no IP stored, no id that stays.')}
-          ${' '}<a href=${LINKS.privacy} onClick=${(e) => { e.preventDefault(); e.stopPropagation(); openExternal(currentLang() === 'de' ? LINKS.privacy : LINKS.privacyDocs); }}>${t('set.presenceMore', 'What exactly is sent')}</a></span></span></label><//>`}
+        <span class="hint">${t('set.presenceHint3', 'Only while a game runs: system, mode (solo, Nuzlocke, SoulLink or Play together) and app version with a random id, for the player count on the souldew Discord – no name, no game, no IP stored, no id that stays.')}
+          ${' '}${more}</span></span></label><//>
+      <${Item} id="usage-count"><label class="check"><input type="checkbox" checked=${cfg.usageCount === true} onChange=${(e) => save({ usageCount: e.target.checked })} /><span>${t('set.usageCount', 'Help with anonymous daily usage statistics')}
+        <span class="hint">${t('set.usageCountHint', 'Off unless you switch it on. Once a day: “souldew was used today” with the version, the system, the week of first use and on how many recent days it ran – for the team’s statistics. To count those days, souldew keeps a small list of dates on this computer; switching off deletes it. No name, no game, no IP stored, no id that stays.')}
+          ${' '}${more}</span></span></label><//>`}
     <//>`}
     <${Group} title=${t('nav.stream', 'Stream')}>
       <${Item} id="coffee-pop"><${Check} checked=${cfg.stream?.coffee !== false} onChange=${coffee}

@@ -205,6 +205,32 @@ export function feedUrlFrom(updates = {}) {
   return tpl;
 }
 
+/**
+ * The addresses one update check tries, in order. With `updates.countFeed` (souldew's own server – the bot, package.json) that
+ * comes first: it hands out the very same signed latest.json (fetched from the GitHub release) and on the way counts the
+ * check – per day only version · system · arch · whether it was the check at start, no IP, no id (docs/PRIVACY.md ›
+ * "Update checks"). The update check itself is needed for updates, so counting it needs no extra consent. The GitHub
+ * feed stays the fallback: a server that can't be reached, answers with an error or a feed that doesn't verify never
+ * stops an update.
+ * @param {object} updates the package.json "updates" block
+ * @param {{ version?: string, platform?: string, arch?: string, start?: boolean }} ctx
+ */
+export function feedUrlsFrom(updates = {}, { version = '', platform = '', arch = '', start = false } = {}) {
+  const github = feedUrlFrom(updates);
+  const tpl = typeof updates.countFeed === 'string' ? updates.countFeed.trim() : '';
+  const os = { darwin: 'mac', win32: 'win', linux: 'linux' }[platform] || 'other';
+  const clean = (v, re) => (re.test(String(v)) ? String(v) : 'unknown');
+  let counted = null;
+  if (tpl) {
+    counted = tpl
+      .replaceAll('{version}', encodeURIComponent(clean(version, /^\d+\.\d+\.\d+[\w.-]{0,24}$/)))
+      .replaceAll('{os}', os)
+      .replaceAll('{arch}', clean(arch, /^(x64|arm64|ia32|arm)$/))
+      .replaceAll('{k}', start ? 'start' : 'poll');
+  }
+  return [counted, github].filter(Boolean);
+}
+
 /** Stable JSON: object keys sorted at every level, no whitespace. */
 function stableJson(v) {
   if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : stableJson(x))).join(',')}]`;

@@ -1,19 +1,15 @@
-// The dock of the big play view (views/play.mjs): everything about the game next to it, in one place – right of a tall
-// picture, under a wide one (lib/playlayout.mjs decides). On the right its sections sit on top of each other (title and
-// place, battle helper, team / linked groups, the partners' games); at the bottom side by side. Nothing of it ever
-// covers the game and nothing hides by itself: the player folds it to a slim strip (button, ⌘I / Ctrl+I – remembered
-// on this computer), the strip still shows what matters (a battle, the level cap, who is online) and brings it back.
-// Also here: the "something happened" card over the top of the game (useAttention) and the compact notice that this
-// computer can't keep full speed (SlowChip), and the one that the 3DS resolution holds back fast-forward (FfScaleChip).
+// The parts of the big play view (views/play.mjs) that its cards share – the zones around the game themselves are
+// views/playzones.mjs: whether the cards are folded to their strip (⌘I / Ctrl+I – remembered on this computer), a
+// measured box, "Show" lighting a card up, who is playing (LiveStatus), the "something happened" card over the top of the
+// game (useAttention), the compact notice that this computer can't keep full speed (SlowChip), and the one that the 3DS
+// resolution holds back fast-forward (FfScaleChip).
 import { html, useState, useEffect, useRef, useCallback } from '/vendor/htm-preact.mjs';
 import { useApp, Led } from '../lib/ui.mjs';
 import { Icon } from '../lib/icons.mjs';
 import { t, ago } from '../lib/i18n.mjs';
-import { shortcut } from '../lib/platform.mjs';
 import { live } from '../lib/run.mjs';
 import { GPU_LABELS } from './settings/about.mjs';
 import { settingsLink } from '../lib/settingsindex.mjs';
-import { initials } from '../lib/playlayout.mjs';
 
 const FOLD_KEY = 'sl-dock-folded';
 
@@ -72,58 +68,6 @@ export function revealIn(root, id, area = null) {
   void target.offsetWidth; // restart the animation
   target.classList.add('dock-flash');
   setTimeout(() => target.classList.remove('dock-flash'), 1800);
-}
-
-/**
- * The dock.
- *   side     – 'right' | 'bottom'
- *   folded   – only the strip; onFold(bool) folds / unfolds
- *   head     – title row (name, save age, Board, Close)
- *   sections – [{ id, label, icon, node, dot }] in order; dot: '' | 'live' | 'warn' | 'bad' – also shown on the strip
- *   who      – [{ slot, name, on }] the partners, as initials on the strip
- *   dockRef  – the element, for revealIn
- *   wide     – the right dock has room for a second column (the partners)
- */
-export function Dock({ side, folded, onFold, head, sections, who = [], dockRef, wide = false }) {
-  const foldLabel = t('dock.fold', 'Fold the panel');
-  const openLabel = t('dock.unfold', 'Show the panel');
-  const key = shortcut('Mod+I');
-  const shown = sections.filter((s) => s && s.node);
-  if (folded) {
-    const open = (id) => {
-      onFold(false);
-      requestAnimationFrame(() => requestAnimationFrame(() => revealIn(dockRef.current, id)));
-    };
-    const marks = initials(who.map((p) => p.name || p.slot));
-    return html`<nav class=${`dock folded ${side}`} ref=${dockRef} aria-label=${t('dock.title', 'Game panel')}>
-      <button class="dock-btn dock-unfold" title=${`${openLabel} (${key})`} aria-label=${openLabel} aria-expanded="false" onClick=${() => onFold(false)}>
-        <${Icon} name=${side === 'bottom' ? 'chevUp' : 'panelRight'} size=${18} /></button>
-      <span class="dock-sep" aria-hidden="true"></span>
-      ${shown.map((s) => html`<button class=${`dock-btn ${s.dot ? `dot-${s.dot}` : ''}`} key=${s.id} title=${s.label} aria-label=${s.label} onClick=${() => open(s.id)}>
-        <${Icon} name=${s.icon} size=${18} /></button>`)}
-      ${who.length > 0 && html`<span class="dock-sep" aria-hidden="true"></span>`}
-      ${who.map((p, i) => html`<button class=${`dock-who who-${p.slot} ${p.on ? 'on' : ''}`} key=${p.slot} title=${p.name} aria-label=${p.name} onClick=${() => open('partners')}>
-        ${marks[i]}</button>`)}
-    </nav>`;
-  }
-  const headEl = html`<div class="dock-head">${head}
-    <button class="btn icon ghost dock-fold" title=${`${foldLabel} (${key})`} aria-label=${foldLabel} aria-expanded="true" onClick=${() => onFold(true)}>
-      <${Icon} name=${side === 'bottom' ? 'chevDown' : 'panelRight'} size=${16} /></button></div>`;
-  const sec = (s, i) => html`<section class=${`dock-sec ${s.id}`} key=${s.id} data-dock=${s.id} aria-label=${s.label}>
-      ${side === 'bottom' && i === 0 && headEl}
-      ${s.node}
-    </section>`;
-  // wide (spare room next to a tall picture): the partners' games get a column of their own
-  if (wide && side === 'right') {
-    return html`<aside class="dock right wide" ref=${dockRef} aria-label=${t('dock.title', 'Game panel')}>
-      <div class="dock-col">${headEl}${shown.filter((s) => s.id !== 'partners').map(sec)}</div>
-      <div class="dock-col side">${shown.filter((s) => s.id === 'partners').map(sec)}</div>
-    </aside>`;
-  }
-  return html`<aside class=${`dock ${side}`} ref=${dockRef} aria-label=${t('dock.title', 'Game panel')}>
-    ${side === 'right' && headEl}
-    ${shown.map(sec)}
-  </aside>`;
 }
 
 /**

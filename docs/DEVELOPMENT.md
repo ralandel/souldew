@@ -13,6 +13,7 @@ npm start              # server only, UI in the browser (data in the project fol
 npm test               # all tests (node --test "test/*.test.mjs"); a test that waits forever fails after 10 min
 npm run lint           # ESLint (eslint.config.mjs)
 node scripts/extract-i18n.mjs   # sync UI strings, list missing/stale translations
+node scripts/build-verified.mjs # after editing docs/TESTED_GAMES.md: shared/data/verified.json ("Checked in this game")
 npm run ctr            # macOS: build the 3DS part (see "Nintendo 3DS" below)
 npm run native         # build the fast player part (see "Fast player" below)
 npm run dist           # macOS: build the DMG (fetches the Java runtime on first run; needs the 3DS part)

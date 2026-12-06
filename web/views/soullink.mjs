@@ -17,6 +17,7 @@ import { NewTogether, TogetherJoinStep, TogetherBoard, TogetherIntro } from './p
 import { NUZLOCKE_RULES, joinNames, shinyNote } from '../lib/run.mjs';
 import { NEW_RUN_RULES, MODE_DEFAULTS } from '/shared/rules.mjs';
 import { ChallengeModes } from './modes.mjs';
+import { withModeRules, bossModeAvailable, MODE_RULE_KEYS } from '/shared/modes.mjs';
 import { suggestSlot } from '../lib/invitecode.mjs';
 import { Board, InviteBody } from './board.mjs';
 import { JoinCode } from './invitecode.mjs';
@@ -31,6 +32,13 @@ import { FindPartnerLink } from './findpartner.mjs';
 import { FirstSteps } from './firststeps.mjs';
 import { IntroSaveOption, useIntroSave } from './introsave.mjs';
 import { SHINY_RATES, NORMAL_RATE, MIN_RATE, cleanShiny, shinyOdds, shinyNeedsHigh } from '/shared/shiny.mjs';
+import { applyTemplate, templateFromRules, differsFrom, rulesSummary } from '/shared/ruletemplates.mjs';
+import { soulLinkDefaults } from '/shared/hostrules.mjs';
+import { hasClock } from '/shared/clock.mjs';
+import { familyOfGame } from '/shared/savefile.mjs';
+import { prefillFor } from '../lib/hubprefill.mjs';
+import { useTemplate } from '../lib/mytemplates.mjs';
+import { TemplateBar } from './templatebar.mjs';
 
 /**
  * The SoulLink and the Nuzlocke section – one view, two modes (route `soullink` / `nuzlocke`):
@@ -40,6 +48,8 @@ import { SHINY_RATES, NORMAL_RATE, MIN_RATE, cleanShiny, shinyOdds, shinyNeedsHi
  *   one; `rom=` starts with that ROM – a ROM marked as a hack the catalog doesn't know)
  *   ?new=&from=<id>  → a new attempt of a run, in the mode of that run
  *   ?join=1          → join a SoulLink with a code (SoulLink only)
+ *   ?new=…&prefill=<key> → the wizard filled from the Community Hub (a lobby, a template, the weekly challenge –
+ *   web/lib/hubprefill.mjs)
  * A run opened under the other mode's route (old links, restarts, the board's "Play" round trip) moves to its own
  * section in place.
  */
@@ -57,7 +67,13 @@ export function SoulLinkView({ mode = 'soullink' }) {
   if (!own) return null;
   if (p.together !== undefined) return html`<${NewTogether} key=${p.rom || 'together'} romPick=${p.rom || null} />`;
   if (p.new !== undefined && p.from) return html`<${RestartRun} key=${p.from} from=${p.from} mode=${mode} />`;
-  if (p.new !== undefined) return html`<${NewRun} key=${mode} mode=${mode} gameId=${p.new} hackId=${p.hack} patchPick=${p.patch} romPick=${p.rom} friendPick=${p.friend} />`;
+  if (p.new !== undefined) {
+    // from the hub: a lobby's, template's or challenge's game – a ROM hack by its base game
+    const pf = prefillFor(p.prefill);
+    const pfHack = pf?.gameId ? hackById(pf.gameId) : null;
+    return html`<${NewRun} key=${`${mode}:${p.prefill || ''}`} mode=${mode} gameId=${pfHack ? pfHack.baseGameId : p.new} hackId=${p.hack || pfHack?.id} patchPick=${p.patch} romPick=${p.rom}
+      friendPick=${p.friend} prefill=${pf} />`;
+  }
   if (p.join !== undefined) return html`<${JoinRun} />`;
   if (!p.run) return html`<${RunsHome} key=${mode} mode=${mode} />`;
   if (!manifest && missingRun === p.run) {
@@ -598,8 +614,8 @@ function ShinyOption({ support, gen, solo, hack, rate, trainers, onRate, onTrain
 
 /** The new-run wizard of one mode: a SoulLink (2–8 players, invite at the end) or a solo Nuzlocke (rules step).
  * A restart (`from`) always keeps the mode of the old run. */
-function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: sectionMode }) {
-  const { status, navigate, reloadStatus, setRunId, setMe } = useApp();
+function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: sectionMode, prefill = null }) {
+  const { status, navigate, reloadStatus, setRunId, setMe, library } = useApp();
   // souldew friends who play the other seats (signed in only): their name goes in, and they get an invite once it's built
   const acct = useAccount();
   const { data: friendData } = useFriends(!!acct.session?.signedIn);
@@ -625,7 +641,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   const rnd = localizeRandomizer(t);
   const mode = from ? runMode(from) : sectionMode;
   const solo = mode === 'nuzlocke';
-  const [count, setCount] = useState(from && !solo ? Math.max(2, slotsOf(from).length) : 2);
+  const [count, setCount] = useState(from && !solo ? Math.max(2, slotsOf(from).length) : prefill?.seats && !solo ? prefill.seats : 2);
   const slots = ALL_SLOTS.slice(0, solo ? 1 : count);
   // a restarted Nuzlocke keeps its rules; a SoulLink's rules don't fit a Nuzlocke (and the other way round)
   const [nzRules, setNzRules] = useState(() => (from && runMode(from) === 'nuzlocke' && from.rules ? { ...NUZLOCKE_RULES, ...from.rules } : { ...NUZLOCKE_RULES }));
@@ -648,6 +664,9 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   // with the old run's
   const [slRules, setSlRules] = useState(() => soulLinkRulesFrom(from && runMode(from) === 'soullink' ? from.rules : null));
   const patchSl = (patch) => setSlRules((v) => ({ ...v, ...patch }));
+  // rules loaded from a template, a joined lobby or the weekly challenge (templatebar.mjs TemplateBar): where they came
+  // from, what was skipped here – { source, template, raw, base, skipped, needsUpdate, honour, host, week, appVersion }
+  const [applied, setApplied] = useState(null);
   // another shiny rate for the game (Gen 3–5 originals, patched into every player's game – a restart keeps it)
   const [shinyRate, setShinyRate] = useState(from?.shiny?.rate || NORMAL_RATE);
   const [shinyTrainers, setShinyTrainers] = useState(!!from?.shiny?.trainers);
@@ -753,6 +772,68 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
   const rateFits = shinyOk && !inspect.shiny.high && shinyNeedsHigh({ rate: shinyRate }) ? MIN_RATE_8BIT : shinyRate;
   const shiny = shinyOk ? cleanShiny({ rate: rateFits, trainers: shinyTrainers && inspect.shiny.trainers }) : null;
 
+  // ---- rule templates (Community Hub) ----
+  const runSystem = inspect?.patched?.system || rom?.system || null;
+  const runGameId = game?.variantOf || game?.id || null;
+  const canLink = !linkUnavailable({ system: runSystem, hackId: hack?.id, code: inspect?.patched?.header?.code ?? rom?.code, title: inspect?.patched?.header?.title ?? rom?.title });
+  /** The rules as they stand, one flat object (what a template saves and compares). */
+  const rulesNow = solo ? { ...nzRules, ...lives, typeHelp, startAtBalls } : slRules;
+  /** Load `raw` ({ keys, modes, app_version, mode }) into the rules – skipping what this game or run can't have. */
+  function loadRules(raw, meta) {
+    const r = applyTemplate(raw, {
+      mode, appVersion: meta.appVersion || null, gameId: runGameId, system: runSystem, hack: !!(hack || customHack || patchId),
+      link: solo ? undefined : canLink, raids: solo ? undefined : RAID_SYSTEMS.includes(runSystem), clock: runSystem ? hasClock(runSystem, familyOfGame(runGameId)) : undefined,
+      boss: game?.id ? bossModeAvailable(game.id, { hack: !!(hack || customHack || patchId) }) : undefined,
+    });
+    if (r.needsUpdate) {
+      setApplied({ ...meta, raw, needsUpdate: true, skipped: [] });
+      return;
+    }
+    const k = r.keys;
+    if (solo) {
+      // (the challenge modes sit with the lives – shared/modes.mjs withModeRules: Tight caps switches level caps on)
+      const fixed = withModeRules({ ...NUZLOCKE_RULES, ...MODE_DEFAULTS }, k, 'nuzlocke');
+      const nz = { ...NUZLOCKE_RULES };
+      for (const [key, v] of Object.entries(k)) if (!['lives', 'livesPool', 'typeHelp', 'startAtBalls', ...MODE_RULE_KEYS].includes(key)) nz[key] = v;
+      if (fixed.levelCaps && !nz.levelCaps) nz.levelCaps = fixed.levelCaps;
+      setNzRules(nz);
+      setLives({ lives: k.lives > 0 ? k.lives : 0, livesPool: k.livesPool === 'player' ? 'player' : 'shared', ...Object.fromEntries(MODE_RULE_KEYS.map((m) => [m, fixed[m]])) });
+      setTypeHelp(k.typeHelp !== false);
+      setStartAtBalls(typeof k.startAtBalls === 'boolean' ? k.startAtBalls : NEW_RUN_RULES.startAtBalls);
+    } else setSlRules(withModeRules(soulLinkDefaults(), k, 'soullink'));
+    setApplied({ ...meta, raw, base: { keys: k, modes: r.modes }, skipped: r.skipped, needsUpdate: false });
+  }
+  const changedFromTemplate = !!applied?.base && differsFrom(applied.base.keys, applied.base.modes, templateFromRules(rulesNow, [], { mode }).keys, []);
+  // the hub's prefill: loaded once; again when the game changes (what fits may change) as long as nothing was edited
+  useEffect(() => {
+    if (!prefill) return;
+    if (prefill.randomize) setRandomize(true);
+    loadRules({ keys: prefill.keys, modes: prefill.modes, app_version: prefill.appVersion, mode: prefill.source === 'template' ? null : mode }, {
+      source: prefill.source, template: prefill.template, host: prefill.host?.name || null, week: prefill.challengeWeek, honour: prefill.honour, lobbyChanged: prefill.changed, appVersion: null,
+    });
+  }, []);
+  useEffect(() => {
+    if (applied && !applied.needsUpdate && !changedFromTemplate) loadRules(applied.raw, applied);
+  }, [rom?.id, patchId, runSystem]);
+  /** "Load template" picked one. */
+  const onTemplate = (tpl, appVersion) => {
+    loadRules({ keys: tpl.keys, modes: tpl.modes, app_version: tpl.app_version, mode: tpl.mode === 'any' ? null : tpl.mode }, {
+      source: 'template', template: { id: tpl.id, name: tpl.name, version: tpl.version }, appVersion: appVersion || null, local: !!tpl.local,
+    });
+  };
+  // the game the hub asked for isn't in the library: said, the wizard still works with another one
+  const wantedGame = prefill?.gameId || null;
+  const haveWanted = !wantedGame || (library?.roms || []).some((r) => (gameById(r.gameId)?.variantOf || r.gameId) === wantedGame || r.hackId === wantedGame)
+    || (library?.patches || []).some((p) => p.hackId === wantedGame);
+
+  /** After the build: which template and weekly challenge the run started from (posted with it when it ends). */
+  function noteHubRun(runId) {
+    const tplRef = applied && !applied.needsUpdate && applied.template ? applied.template : null;
+    if (!tplRef && !prefill?.challengeWeek) return;
+    api.post('/api/account/hub/run-meta', { runId, template: tplRef ? { ...tplRef, changed: changedFromTemplate || !!applied.lobbyChanged } : null, challengeWeek: prefill?.challengeWeek || null }).catch(() => {});
+    if (tplRef && !applied.local && acct.session?.signedIn && !String(tplRef.id).startsWith('l-')) useTemplate(tplRef.id).catch(() => {});
+  }
+
   async function build() {
     setBusy(true);
     setError(null);
@@ -774,6 +855,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
         ...(intro && fromIntro ? { introSave: true, introSlot: 'p1' } : {}),
       });
       setLog(res.log);
+      noteHubRun(res.manifest.id);
       await reloadStatus();
       setRunId(res.manifest.id);
       setMe('p1', res.manifest.id);
@@ -817,6 +899,7 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
       ? t('new.restartTextSolo', 'Same game, ROM hack, randomizer settings and rules as “{old}” – but a new seed, so a new world.', { old: from.name })
       : t('new.restartTextAll', 'Same game, ROM hack, randomizer settings and players as “{old}” – but new seeds, so new worlds. Afterwards {names} need the new invite.', { old: from.name, names: others.join(', ') || t('common.partner', 'Partner') })}</p>`}
     ${error && html`<div class="warning error" role="alert">${error}</div>`}
+    ${!haveWanted && html`<p class="warning info">${t('tpl.gameMissing', '{game} isn’t in your library yet – add it (Library) to play this run as planned. Until then you can pick another game.', { game: prefill.game || wantedGame })}</p>`}
 
     <section class="panel stack">
       <h2>${solo ? t('new.stepYou', '{n} · You', { n: step.who }) : t('new.stepWho', '{n} · Who plays', { n: step.who })}</h2>
@@ -833,7 +916,8 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
       </div>
       ${!solo && Object.values(invited).some(Boolean) && html`<p class="small muted">${t('new.friendsInvited', 'Your friends get the invite in souldew as soon as the run is built.')}</p>`}
       ${!solo && !from && !Object.values(invited).some(Boolean) && html`<${FindPartnerLink} game=${hack?.name || customHack || (game ? gameTitle(game) : rom?.title || '')}
-        partners=${count - 1} rules=${randomize && canRandomize ? 'Randomized' : ''} />`}
+        gameId=${hack?.id || runGameId} partners=${count - 1} mode="soullink"
+        rules=${[randomize && canRandomize ? t('hub.fp.randomized', 'Randomized') : null, ...rulesSummary(templateFromRules(slRules, [], { mode }).keys, [], t)].filter(Boolean).join(', ')} />`}
     </section>
 
     <section class="panel stack">
@@ -934,6 +1018,8 @@ function NewRun({ gameId, hackId, patchPick, romPick, friendPick, from, mode: se
 
     <section class="panel stack">
       <h2>${t('new.stepRules', '{n} · Rules', { n: step.rules })}</h2>
+      <${TemplateBar} mode=${mode} applied=${applied} current=${rulesNow} game=${hack?.name || customHack || (game ? gameTitle(game) : '')} gameId=${hack?.id || runGameId}
+        onLoad=${onTemplate} onClear=${() => setApplied(null)} />
       ${solo ? html`<p class="small muted">${t('new.rulesHint', 'You can change them later on the board (Rules tab).')}</p>
         <${NuzlockeRules} variant="wizard" value=${nzRules} onChange=${(patch) => setNzRules((v) => ({ ...v, ...patch }))} />
         <div class="rule-sep"><${BallsRule} value=${startAtBalls} players=${1} onChange=${setStartAtBalls} /></div>

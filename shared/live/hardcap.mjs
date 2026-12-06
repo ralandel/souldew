@@ -176,7 +176,10 @@ export function hardCapRomWhy(manifest) {
   return HARDCAP_PROVEN.has(crc) ? null : 'version';
 }
 
-/** Gen 3 games whose badges souldew can't read (parse.mjs gen3Badges): no cap to hold there. */
+/**
+ * Gen 3 games the hard cap never holds a cap in by their badges: German Ruby/Sapphire – their badges are read since 3.2.3
+ * (parse.mjs gen3Badges), but the cap writes into the game and was never tried there (HARDCAP_PROVEN has none of them).
+ */
 const NO_BADGES = /^(ruby|sapphire)_(?!us)/;
 
 /**

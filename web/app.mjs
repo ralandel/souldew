@@ -8,6 +8,7 @@ import { setLang, guessLang, t, onLangChange } from './lib/i18n.mjs';
 import { applyTheme, applyStoredTheme } from './lib/theme.mjs';
 import { applySkin, refreshPack, setPackAccessProvider, devPackAccess } from './lib/cosmetics/index.mjs';
 import { initFavourites } from './lib/favourites.mjs';
+import { initPlayLayouts } from './lib/playlayouts.mjs';
 import { initHandheld, prewarm as prewarmHandheld } from './lib/handheld/look.mjs';
 import { primeAudio } from './lib/handheld/steady.mjs';
 import { detectLayout, resolveHotkeys, accelerator } from './lib/controls.mjs';
@@ -46,7 +47,7 @@ import { GuideView } from './views/guide.mjs';
 import { StreamView } from './views/stream.mjs';
 import { useStreamer } from './lib/streamer.mjs';
 import { useDiscordPrefs } from './lib/discordactivity.mjs';
-import { UpdateBanner } from './views/update.mjs';
+import { UpdateBanner, useUpdate, updatedThisLaunch } from './views/update.mjs';
 import { DeathAlert } from './views/session-info.mjs';
 import { RestartOffer, RunOverNotice } from './views/restart.mjs';
 import { WhoAmI } from './views/whoami.mjs';
@@ -66,10 +67,16 @@ import { TrophiesView, TrophyToasts } from './views/trophies.mjs';
 import { syncTrophies, rememberSlots, watchRun, onTrophyUnlock } from './lib/trophies.mjs';
 import { runStarted } from '/shared/trophies.mjs';
 import { FriendsView } from './views/friends.mjs';
+import { CommunityView } from './views/community/index.mjs';
+import { useHubBadge } from './lib/hubapi.mjs';
 import { ProfileView } from './views/profile.mjs';
 import { PlusView } from './views/plus.mjs';
 import { ThanksView } from './views/thanks.mjs';
 import { ThanksAsk } from './views/thanksask.mjs';
+import { StarAsk } from './views/starask.mjs';
+import { UsageAsk } from './views/usageask.mjs';
+import { USAGE_ASK, USAGE_ASK_EVENT, usageAskDue, mayAskUsage, usageAnswerPatch, usageDismissPatch } from '/shared/usageask.mjs';
+import { STAR_ASK, STAR_ASK_EVENT, countStarDay, starAskDue, quietLaunch, mayAskStar, updateCardShown, linkSessionActive, starAskDonePatch } from '/shared/starask.mjs';
 import { HandheldView } from './views/handheld.mjs';
 import { railGroups, FOOT_SECTIONS } from './lib/railnav.mjs';
 import { accountEvent, useAccount, signIn, cancelSignIn, cosmeticsPackAccess } from './lib/account.mjs';
@@ -146,7 +153,8 @@ function useRoute() {
     return () => removeEventListener('hashchange', on);
   }, []);
   const navigate = useCallback((route, params = {}) => {
-    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== false)).toString(); // '' is kept: `new=` means "pick a game"
+    // (an object – the Community's prefill from "Find a partner" – travels as JSON; views/community reads it back)
+    const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== false).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v])).toString(); // '' is kept: `new=` means "pick a game"
     location.hash = `#/${route}${q ? `?${q}` : ''}`;
   }, []);
   return [r, navigate];
@@ -421,6 +429,47 @@ function App() {
     whatsNewDone.current = true;
     api.post('/api/config', whatsNewSeenPatch()).then(() => reloadStatus()).catch(() => {});
   }, [status]);
+  // The one-time "Enjoying souldew? Star it on GitHub" question (shared/starask.mjs): this launch's day is counted once
+  // (a reload of the window isn't a launch); whether it may ask is decided further down, once the rest is known.
+  const starLaunch = useRef(null); // { state, tour } – this launch's count and whether it started with the welcome tour
+  const starOther = useRef(false); // another dialog came up on this launch
+  const [starAsk, setStarAsk] = useState(false);
+  // The one-time "Help us count souldew players?" question (shared/usageask.mjs) – before the star question, never both
+  // on one launch (the star question waits for any other dialog that came up).
+  const [usageAsk, setUsageAsk] = useState(false);
+  const usageAsked = useRef(false); // this launch
+  useEffect(() => {
+    const open = () => setUsageAsk(true); // for trying it out: dispatchEvent(new Event('souldew:usageask'))
+    addEventListener(USAGE_ASK_EVENT, open);
+    return () => removeEventListener(USAGE_ASK_EVENT, open);
+  }, []);
+  const starDone = useRef(false);
+  const bootEnded = useRef(0);
+  useEffect(() => { if (!boot) bootEnded.current = Date.now(); }, [boot]);
+  useEffect(() => {
+    if (!ready || boot || !status || starLaunch.current) return;
+    let first = true;
+    try {
+      first = !sessionStorage.getItem('sl-starask-counted');
+      sessionStorage.setItem('sl-starask-counted', '1');
+    } catch {
+      // storage blocked: count it anyway
+    }
+    const state = first ? countStarDay(status.config?.starAsk) : status.config?.starAsk;
+    starLaunch.current = { state, tour: !status.config?.onboarded };
+    if (first) api.post('/api/config', { starAsk: state }).catch(() => {});
+  }, [ready, boot, status]);
+  useEffect(() => {
+    // any other dialog that opens on this launch (by the app or the player): the question waits for another day. (Watched
+    // as it opens – a dialog the page just unmounts never fires "close".)
+    const seen = new MutationObserver((list) => {
+      for (const m of list) if (m.target.tagName === 'DIALOG' && m.target.open && !m.target.classList.contains('star-ask')) starOther.current = true;
+    });
+    seen.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    const open = () => setStarAsk(true); // for trying it out: dispatchEvent(new Event('souldew:starask'))
+    addEventListener(STAR_ASK_EVENT, open);
+    return () => { seen.disconnect(); removeEventListener(STAR_ASK_EVENT, open); };
+  }, []);
   useEffect(() => {
     // for trying it out: dispatchEvent(new Event('souldew:nag'))
     const open = () => setNag({ launches: Math.max(5, (status?.config?.nag?.launches) || 5) });
@@ -534,6 +583,7 @@ function App() {
       // souldew+: the chosen skin is remembered now and shows as soon as the pack is loaded and verified (in the background)
       applySkin(s.config?.skin);
       initFavourites(s.config?.favourites); // the starred looks in the cosmetics pickers
+      initPlayLayouts(s.config?.playLayouts); // the play view's card layouts per screen arrangement
       initHandheld(s.config?.handheld); // "Your handheld" in the launch animation (a local setting)
       prewarmHandheld(); // three.js and the sticker atlas at idle, so the first launch spends no time loading them
       primeAudio(); // the audio service in the background: the game's first sound then doesn't freeze its start (steady.mjs)
@@ -1149,6 +1199,8 @@ function App() {
   const warnCount = runDoc ? checkCount + inbox.inbox.length + inbox.alerts.length : 0;
   // the souldew account (lib/socialapp.mjs): presence, notices, the Friends entry – nothing at all while signed out
   const social = useSocial({ ready, route, session, manifest, doc: runDoc, me, linkStatus, toast, navigate });
+  // the Community entry's badge: channels with something new + notices from the mod team (lib/hubapi.mjs)
+  const hubBadge = useHubBadge(EDITION.accounts && !!social.signedIn);
   const ctx = {
     status, reloadStatus, library, reloadLibrary, runId, setRunId, manifest, missingRun, reloadManifest, doc: runDoc, docVersion, runData, me, setMe,
     navigate, route, link: linkRef.current, linkStatus, linkPlay, linkSessions: linkPlayRef.current, partnerOnline, onlineSlots, connect, disconnect, inbox, setInbox, applySnap, revealDeaths, ballsSeen, toast, liveInfo,
@@ -1168,7 +1220,7 @@ function App() {
     return html`<div class="boot"><div class="boot-screen"></div></div>`;
   }
   const showOnboarding = !!status && !status.config?.onboarded;
-  const View = { library: LibraryView, soullink: SoulLinkView, nuzlocke: NuzlockeView, play: PlayView, link: LinkView, stream: StreamView, trophies: TrophiesView, settings: SettingsView, guide: GuideView, friends: FriendsView, profile: ProfileView, plus: PlusView, thanks: ThanksView, handheld: HandheldView }[route.route] || LibraryView;
+  const View = { library: LibraryView, soullink: SoulLinkView, nuzlocke: NuzlockeView, play: PlayView, link: LinkView, stream: StreamView, trophies: TrophiesView, settings: SettingsView, guide: GuideView, friends: FriendsView, community: EDITION.accounts ? CommunityView : LibraryView, profile: ProfileView, plus: PlusView, thanks: ThanksView, handheld: HandheldView }[route.route] || LibraryView;
   const names = runDoc ? getPlayers(runDoc, manifest) : null;
   // Fullscreen – the window's (macOS: green button, Windows: F11) or the game's (F): the side rail folds away, the game gets the room
   const [winFs, setWinFs] = useState(false);
@@ -1221,6 +1273,54 @@ function App() {
     lastRef.current.quit().finally(() => window.sls?.quitReady?.());
   }), []);
   fxBusy.current = playing || fs || boot || showOnboarding;
+  // the GitHub star question: a due install, a quiet launch, the library screen for a few calm seconds – checked again
+  // right before it opens; shown once, it is marked done whatever the answer
+  const update = useUpdate();
+  const starFree = () => {
+    const l = starLaunch.current;
+    // (souldew Renaissance: never asked – EDITION.starAsk)
+    return EDITION.starAsk && !starDone.current && !!l && mayAskStar({
+      due: starAskDue({ state: l.state, runs: status?.runs, onboarded: !!status?.config?.onboarded }),
+      quiet: quietLaunch({ tour: l.tour, whatsNew: whatsNew || whatsNewDone.current || whatsNewPending(status?.config), nag: !!nag,
+        updated: updatedThisLaunch(), otherDialog: starOther.current }),
+      route: route.route, boot, onboarding: showOnboarding, playing: !!sessionRef.current,
+      linkActive: linkSessionActive({ linkPlay, partnerOnline }), updateCard: updateCardShown(update),
+      dialogOpen: !!document.querySelector('dialog[open]'),
+    });
+  };
+  useEffect(() => {
+    if (starAsk || !starFree()) return undefined;
+    const wait = Math.max(STAR_ASK.QUIET_MS, bootEnded.current + STAR_ASK.AFTER_BOOT_MS - Date.now());
+    const id = setTimeout(() => {
+      if (!starFree()) return;
+      starDone.current = true;
+      api.post('/api/config', starAskDonePatch(starLaunch.current.state)).catch(() => {});
+      setStarAsk(true);
+    }, wait);
+    return () => clearTimeout(id);
+  }, [starAsk, status, route.route, boot, showOnboarding, session, linkPlay?.phase, partnerOnline, update?.phase, update?.update, whatsNew, nag]);
+  // (souldew Renaissance: no daily usage statistics without EDITION.presence – nothing to ask about)
+  const usageFree = () => EDITION.presence && !usageAsked.current && !!status && mayAskUsage({
+    due: usageAskDue({ state: status.config?.usageAsk, usageCount: status.config?.usageCount === true, onboarded: !!status.config?.onboarded }),
+    route: route.route, boot, onboarding: showOnboarding, playing: !!sessionRef.current,
+    linkActive: linkSessionActive({ linkPlay, partnerOnline }), updateCard: updateCardShown(update),
+    dialogOpen: !!document.querySelector('dialog[open]'), whatsNew: !!whatsNew || !!nag,
+  });
+  useEffect(() => {
+    if (usageAsk || !usageFree()) return undefined;
+    const wait = Math.max(USAGE_ASK.QUIET_MS, bootEnded.current + USAGE_ASK.AFTER_BOOT_MS - Date.now());
+    const id = setTimeout(() => {
+      if (!usageFree()) return;
+      usageAsked.current = true;
+      setUsageAsk(true);
+    }, wait);
+    return () => clearTimeout(id);
+  }, [usageAsk, status, route.route, boot, showOnboarding, session, linkPlay?.phase, partnerOnline, update?.phase, update?.update, whatsNew, nag]);
+  const answerUsage = (patch) => {
+    usageAsked.current = true;
+    setUsageAsk(false);
+    api.post('/api/config', patch).then(() => reloadStatus()).catch(() => {});
+  };
   const native = !!window.sls?.native;
   // The rail has no "Play" item: the game belongs to the section of what it plays – a run to SoulLink or Nuzlocke,
   // a game of the library (free play) to the library. That item carries the green "playing" light, and while the
@@ -1243,6 +1343,10 @@ function App() {
     { id: 'link', label: t('nav.link', 'Connection'), icon: 'signal', accent: '#6f9bff' },
     // signed in only: the souldew account's friends (green: how many are online; the badge: requests and invites)
     ...(social.signedIn ? [{ id: 'friends', label: t('nav.friends', 'Friends'), icon: 'friends', accent: '#6fb39b', online: social.online, count: social.toAnswer, countHint: t('nav.friendsHint', 'Friend requests and invites') }] : []),
+    // the Community Hub (views/community): signed in or not – signed out it says what it is; the badge: channels with
+    // something new + notices from the mod team
+    // (souldew Renaissance: the hub is the official account service's – no entry without EDITION.accounts)
+    ...(EDITION.accounts ? [{ id: 'community', label: t('nav.community', 'Community'), icon: 'community', accent: '#e1b05a', count: hubBadge, countHint: t('nav.communityHint', 'New in the channels and notices') }] : []),
     { id: 'stream', label: t('nav.stream', 'Stream'), icon: 'stream', accent: '#ff5b6e', onAir: streamer },
     { id: 'trophies', label: t('nav.trophies', 'Trophies'), icon: 'trophy', accent: '#e7c24f' },
     { id: 'settings', label: t('nav.settings', 'Settings'), icon: 'gear', accent: '#9a8ee6' },
@@ -1308,7 +1412,12 @@ function App() {
     <${WhoAmI} manifest=${askMe && askMe.id === runId ? askMe : null} doc=${runDoc} onPick=${(slot) => setMe(slot, askMe.id)} onClose=${() => setAskMe(null)} />
     <${LicenseNag} open=${!!nag} launches=${nag?.launches} onClose=${() => setNag(null)} />
     <${WhatsNew} open=${whatsNew} onClose=${closeWhatsNew} />
-    <${ThanksAsk} busy=${boot || playing || showOnboarding || whatsNew} />
+    <${ThanksAsk} busy=${boot || playing || showOnboarding || whatsNew || starAsk || starDone.current} />
+    <${StarAsk} open=${starAsk} onClose=${() => setStarAsk(false)} />
+    <${UsageAsk} open=${usageAsk}
+      onYes=${() => answerUsage(usageAnswerPatch(status?.config?.usageAsk, true))}
+      onNo=${() => answerUsage(usageAnswerPatch(status?.config?.usageAsk, false))}
+      onClose=${() => answerUsage(usageDismissPatch(status?.config?.usageAsk))} />
     ${manifest && linkPlay && !playFold && html`<${LinkBar} />`}
     <${Toasts} toasts=${toasts} dismiss=${(id) => setToasts((ts) => ts.filter((x) => x.id !== id))} />
     <${TrophyToasts} items=${trophyToasts} navigate=${navigate} dismiss=${(key) => setTrophyToasts((ts) => ts.filter((x) => x.key !== key))} />

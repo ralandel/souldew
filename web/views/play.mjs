@@ -1,15 +1,15 @@
 import { html, useState, useEffect, useRef, useCallback } from '/vendor/htm-preact.mjs';
 import { useApp, Led, saveDiagnostics, copy } from '../lib/ui.mjs';
 import { bridgeState } from '../lib/livebridge.mjs';
-import { IS_MAC, IS_WIN, PLATFORM } from '../lib/platform.mjs';
+import { IS_MAC, IS_WIN, PLATFORM, shortcut } from '../lib/platform.mjs';
 import { diag } from '../lib/diag.mjs';
 import { Icon } from '../lib/icons.mjs';
 import { t, ago } from '../lib/i18n.mjs';
 import { api } from '../lib/api.mjs';
 import { serverErrorText } from '../lib/errors.mjs';
-import { gameById, gameTitle, speciesName, hackById, itemName, moveName } from '../lib/data.mjs';
-import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
-import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure } from '/shared/live/parse.mjs';
+import { gameById, gameTitle, speciesName, hackById, itemName, moveName, pokeapi } from '../lib/data.mjs';
+import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, togetherGames, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
+import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure, gameLang } from '/shared/live/parse.mjs';
 import { systemGeneration } from '/shared/romid.mjs';
 import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, zCrystals, locateCtrBag, moneyMax } from '/shared/live/cheats.mjs';
 import { CheatMenu, cheatConfirmText, cheatDoneText, cheatFailText } from './cheatmenu.mjs';
@@ -20,8 +20,8 @@ import { PlayHome } from './playhome.mjs';
 import { PartyGrid } from './party.mjs';
 import { PartnerScreens, PartnerTiles, usePartnerLayout, useScreenShare } from './partnerscreen.mjs';
 import { StatePanel, SaveAge, useSaveGuard, describeState, stateInfo, slotName, SHOT, MANUAL_SLOTS, AUTO_SLOT, otherCoreText, BROWSER_GB_CORE } from './savestates.mjs';
-import { RunStrip, LinkedPairs, GroupTrack, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
-import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romWramNow, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
+import { RunStrip, LinkedPairs, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
+import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
 import { FeatureCheck, romFeatures } from '/shared/live/features.mjs';
 import { gymCapsFamily, hgssCaps, trialsPassed } from '/shared/routes.mjs';
 import { hardCapOn } from '/shared/rules.mjs';
@@ -30,9 +30,13 @@ import { battleTrainerId } from '/shared/live/raidhp.mjs';
 import { isBossTrainer } from '/shared/live/bosses.mjs';
 import { bossModeAvailable } from '/shared/modes.mjs';
 import { countBout } from '../lib/modes.mjs';
-import { shiftEntry } from '/shared/live/romwram.mjs';
+import { gbLiveEntry } from '/shared/live/romwram.mjs';
+import { gbBaseFromApi } from '/shared/live/selfcheck.mjs';
+import { pairRandoOk } from '/shared/restart.mjs';
+import { LiveCheck, verifiedTable } from '../lib/livecheck.mjs';
+import { ConfidenceNote } from './confidence.mjs';
 import { TeamGuard } from '/shared/live/teamguard.mjs';
-import { RulesTab } from './board.mjs';
+import { RulesTab, EncounterModal } from './board.mjs';
 import { ChoicesTab } from './playtogether.mjs';
 import { LaunchStage, insertCover } from './launchstage.mjs';
 import { CartInsert } from './cartinsert.mjs';
@@ -41,17 +45,24 @@ import { play as playCue } from '../lib/sound.mjs';
 import { addSample, typicalReach, offeredSteps, beyondReach, HELD } from '../lib/reach.mjs';
 import { SlowWatch, slowTips } from '../lib/slowdown.mjs';
 import { FfScaleWatch } from '../lib/ffhint.mjs';
-import { MissedTracker, openQuestions, queueQuestions, dropQuestion, missedWait } from '../lib/missed.mjs';
+import { MissedTracker, openQuestions, queueQuestions, dropQuestion, missedWait, RECHECK_READS } from '../lib/missed.mjs';
 import { gpuBackends } from '/shared/gpu.mjs';
 import { CTR_LAYOUTS, ctrLayoutAspect } from '/shared/ctrlayout.mjs';
-import { SharedWorld, WorldToggle, WORLD_SYSTEMS, worldEnabled, setWorldEnabled, followEnabled, setFollowEnabled } from '../lib/sharedworld.mjs';
+import { SharedWorld, WorldToggle, WORLD_SYSTEMS, worldEnabled, setWorldEnabled, followEnabled, setFollowEnabled, worldWhyText } from '../lib/sharedworld.mjs';
+import { worldWhy, worldWhySlots } from '/shared/worldwhy.mjs';
+import { worldFamily } from '/shared/playtogether.mjs';
+import { builtGameOf } from '/shared/restart.mjs';
 import { rpsFor } from '../lib/worldrps.mjs';
 import { leadOf } from '/shared/worldicons.mjs';
 import { linkAllowed, linkedText, reasonText as linkReason, linkUnavailable, LinkBar, LINK_ASKS } from './linkplay.mjs';
 import { claimPad } from '../lib/padnav.mjs';
-import { dockSide, dockHeight, pictureFor, rightDockWidth, BAR_H, DOCK_W } from '../lib/playlayout.mjs';
-import { Dock, LiveStatus, SlowChip, FfScaleChip, AttentionCard, useAttention, useDockFold, useSize, revealIn } from './playdock.mjs';
-import { useOverviewWindow, useOverviewFold, useOverviewSync } from '../lib/overview.mjs';
+import { playPlan, BAR_H, GAP, STRIP_H } from '../lib/playlayout.mjs';
+import { LiveStatus, SlowChip, FfScaleChip, AttentionCard, useAttention, useDockFold, useSize, revealIn } from './playdock.mjs';
+import { useUndock, useOverviewSync } from '../lib/overview.mjs';
+import { Zones, zoneItems, gridStyle, cardLabel, CARD_ICON, useArrange, EditBar, UndockMenu, AwayPill, FoldedStrip, undockGroups } from './playzones.mjs';
+import { PartnerRelay } from './partnerrelay.mjs';
+import { usePlayLayouts, savePlayLayouts } from '../lib/playlayouts.mjs';
+import { arrangementOf, presetFor, withCustom, withoutCustom, applyCustom, groupOfCard } from '/shared/playlayouts.mjs';
 import { TURBO_AUDIO, TURBO_AUDIO_EVENT, readTurboAudio, writeTurboAudio } from './settings/play.mjs';
 import { settingsLink } from '../lib/settingsindex.mjs';
 import { shinyThreshold } from '/shared/shiny.mjs';
@@ -101,7 +112,8 @@ async function liveTables() {
   const [charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4, addresses] = await Promise.all([
     j('charset_gen1.json'), j('charset_gen2.json'), j('charset_gen3.json'), j('gen1_index_to_dex.json'), j('gen3_index_to_dex.json'), j('gen4.json'), j('addresses.json'),
   ]);
-  TABLES = { T: new LiveTables({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4 }), addresses };
+  // (Game Boy: the app's base stats check the team's stats where the ROM's own aren't known – shared/live/selfcheck.mjs)
+  TABLES = { T: new LiveTables({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4, gbBase: gbBaseFromApi(pokeapi()) }), addresses };
   return TABLES;
 }
 
@@ -125,7 +137,7 @@ function useTarget() {
       kind: 'run', key: `run-${manifest.id}-${me}`, system: manifest.game?.system || 'nds', code: manifest.game?.code, title: manifest.game?.title,
       rom: `/api/runs/${manifest.id}/file?inline=1&name=${encodeURIComponent(out.rom)}`, name: out.rom.replace(/\.\w+$/, ''),
       saveUrl: `/api/runs/${manifest.id}/save/${me}`, stateId: runStateId(manifest, me), label: manifest.name, gameId: manifest.game?.id,
-      runId: manifest.id, params: { run: manifest.id },
+      runId: manifest.id, params: { run: manifest.id }, hackId: manifest.game?.hackId || null,
       // the run's game may call more Pokémon shiny (shared/shiny.mjs) – the live reader counts them as the game does
       shinyOdds: shinyThreshold(manifest.shiny),
     };
@@ -136,6 +148,7 @@ function useTarget() {
     const id = p.patch ? `${p.rom}|${p.patch}` : p.rom;
     return {
       kind: 'solo', key: id, system: r.system, code: r.code, title: r.title, gameId: r.gameId,
+      hackId: (p.patch ? library.patches?.find((x) => x.id === p.patch)?.hackId : r.hackId) || null, // (what souldew was seen reading – verified.json)
       rom: p.patch ? `/api/library/patched?romId=${encodeURIComponent(p.rom)}&patchId=${encodeURIComponent(p.patch)}` : `/api/library/rom?id=${encodeURIComponent(p.rom)}`,
       name: r.name.replace(/\.\w+$/, ''), saveUrl: `/api/saves/solo?id=${encodeURIComponent(id)}`, stateId: id,
       // (a ROM patched before it was added is named after its hack – server/lib/library.mjs describeRom)
@@ -395,6 +408,7 @@ export function GameSession({ session, mode }) {
   // what souldew has confirmed it can read in this game (shared/live/features.mjs) – held items and moves only once
   // they all have names
   const [features, setFeatures] = useState(null);
+  const [conf, setConf] = useState(null); // how sure souldew is per feature (web/lib/livecheck.mjs) – the team's line
   const [ctrUpdate, setCtrUpdate] = useState(null); // 3DS: the update the game started with (server/lib/ctrupdate.mjs)
   const setBattle = (b) => setBattleState((prev) => (JSON.stringify(prev) === JSON.stringify(b) ? prev : b));
   const [demo, setDemo] = useState(false); // a catching demo is on (an NPC's battle – not shown, but still a battle)
@@ -409,10 +423,10 @@ export function GameSession({ session, mode }) {
   const area = useSize(bodyRef);
   const barRef = useRef(null);
   const barSize = useSize(barRef);
-  const dockRef = useRef(null);
-  // the run overview in a window of its own (lib/overview.mjs, the dock's "Open in a window"): the dock folds away while it is open
-  const overview = useOverviewWindow();
-  const [folded, setFolded] = useOverviewFold(useDockFold(), overview.open);
+  // the play view's areas in windows of their own (lib/overview.mjs: "Everything but the game" or one area – on another
+  // screen if you like); the cards folded to their strip (⌘I / Ctrl+I, remembered on this computer)
+  const undock = useUndock();
+  const [folded, setFolded] = useDockFold();
   const attn = useAttention();
   const pl = usePartnerLayout();
   const [statesVer, setStatesVer] = useState(0); // bumped after every save → the open panel reads the list again
@@ -473,6 +487,13 @@ export function GameSession({ session, mode }) {
   const monKeys = useRef(null);
   const missedTr = useRef(null);
   if (!missedTr.current) missedTr.current = new MissedTracker();
+  // One more look for the team (ticket #98): X/Y and Omega Ruby/Alpha Sapphire may keep their party where souldew
+  // isn't reading while the place it reads still holds the old team – so the live loop searches the game's memory for
+  // the party when a wild battle ends, before a question is asked (MissedTracker.recheckReady) and on "I caught it".
+  // { can: this game's party can be searched for, want: when a search was asked for, start / done: the last one's }
+  const partyCheck = useRef({ can: false, want: 0, start: 0, done: 0 });
+  // "I caught it" and souldew still doesn't see it: the board's own manual entry for that area ({ area, species, q, made })
+  const [manualFor, setManualFor] = useState(null);
   const liveRead = useRef({ boxes: false, party: 0 }); // does the live read see the PC; party size (a full one sends a catch there)
   const noteMons = (mons) => {
     const known = mons.filter((m) => m?.key);
@@ -1122,7 +1143,7 @@ export function GameSession({ session, mode }) {
       if (stopped) return;
       if (!tables) return setLiveState({ status: 'unsupported' });
       const { T, addresses } = tables;
-      entry = findEntry(addresses, { platform: target.system === 'gbc' ? 'gbc' : target.system, code: target.code, title: target.title });
+      entry = findEntry(addresses, { platform: target.system === 'gbc' ? 'gbc' : target.system, code: target.code, title: target.title, lang: gameLang(target.gameId) });
       // the ROM's own place names and map → location step (randomized games, other languages, hacks, Gen 5)
       if (entry) loadRomLocations(target.rom);
       setLiveState({ status: entry ? 'searching' : 'unsupported', entry: entry?.name });
@@ -1183,7 +1204,9 @@ export function GameSession({ session, mode }) {
       }
       // live loop
       let lastLocate = 0;
-      let wramEntry = null;
+      let gbEntry = null; // Game Boy: the entry as the ROM's own data confirms it (romwram.mjs gbLiveEntry)
+      const lc = new LiveCheck(); // the session's self-check and confidence (web/lib/livecheck.mjs)
+      setConf(null);
       let x3 = null; // (one entry object for the session: liveRef and the cheats compare it)
       const scan3Entry = (en) => (x3?.from === en ? x3.entry : (x3 = { from: en, entry: expandedEntry(en, romMaps3Now(), romOwnNow()?.items?.names) }).entry);
       let expandedMisses = 0; // reads in a battle without a team in an expanded engine (after ~15 s: "not supported")
@@ -1196,6 +1219,8 @@ export function GameSession({ session, mode }) {
       const teamGuard = new TeamGuard();
       let lastTeam = null; // the team the guard let through last
       let lastBalls = 0; // when the bag was last looked at for Poké Balls
+      let fightBalls = null; // 3DS: did the bag hold a ball when this wild battle began? (false: no – #78)
+      let ballsOut = null; // 3DS: the Poké Balls in the bag, read outside battles every few seconds: { n, at }
       setFeatures(null);
       // "Re-sync from game" (the team panel, #91): the reader starts over as if the game had just been opened – the team,
       // the PC and the places souldew found them at are read anew – and the next snapshot matches the run with them (an
@@ -1206,11 +1231,18 @@ export function GameSession({ session, mode }) {
         if (stopped) return false;
         for (const k of Object.keys(state)) if (k !== 'onDiag' && k !== 'gbSram') delete state[k];
         teamGuard.reset();
+        lc.reset();
         lastTeam = null;
         seenKeys = null;
         lastLocate = 0;
         diag('live', { type: 'resync', ...(why ? { why } : {}) });
         return true;
+      };
+      // a change of the self-check's verdict: into the diagnostics, and the team's line in the dock
+      const noteSelf = (r) => {
+        if (!r?.changed) return;
+        diag('selfcheck', { status: r.status, why: r.why });
+        setConf(lc.confidence(fc?.status() || null));
       };
       const tick = () => {
         if (stopped) return;
@@ -1249,13 +1281,20 @@ export function GameSession({ session, mode }) {
             setHere(null);
             setCheatGame(''); // (the bag isn't where the base game keeps it either)
           } else if (e.ramInfo().base >= 0) {
-            // a Game Boy hack built from the disassembly may have moved its RAM variables (Crystal Legacy: 11 bytes)
-            const wram = entry.gen <= 2 ? romWramNow() : null;
-            if (wram && wramEntry?.from !== entry) wramEntry = { from: entry, entry: { ...shiftEntry(entry, wram), wram } };
+            // a Game Boy hack built from the disassembly may have moved its RAM variables (Crystal Legacy: 11 bytes); a cart
+            // of another language is read only with what its code confirms, a Japanese one not at all (romwram.mjs gbLiveEntry)
+            if (entry.gen <= 2 && gbEntry?.from !== romOwnNow()) gbEntry = { from: romOwnNow(), ...gbLiveEntry(entry, romOwnNow(), addresses) };
             // an expanded GBA engine (Run & Bun), or a decomp hack whose RAM moved (romloc.mjs gen3RamMoved): the team is
             // searched for, the place read through SaveBlock1; Rare Candies only where it kept the base game's bag
             const expanded = entry.gen === 3 && (sp?.engine === 'expanded' || !!romMaps3Now()?.moved);
-            const ent = wram ? wramEntry.entry : expanded ? scan3Entry(entry) : entry;
+            const ent = entry.gen <= 2 ? gbEntry.entry : expanded ? scan3Entry(entry) : entry;
+            if (!ent) {
+              if (gbEntry.told !== gbEntry.why) diag('live', { type: 'gbEntry', why: gbEntry.why, header: romOwnNow()?.header || null });
+              gbEntry.told = gbEntry.why;
+              setLiveState({ status: 'unsupported', entry: entry.name });
+              setTimeout(tick, 700);
+              return;
+            }
             if (expanded) setCheatGame(cheatsFor(ent).join(','));
             if (liveRef.current?.entry !== ent) liveRef.current = { ...liveRef.current, entry: ent }; // (the cheats use it)
             const hereNow = readHere(ent, e.read, state);
@@ -1273,6 +1312,8 @@ export function GameSession({ session, mode }) {
             if (kept?.length) lastTeam = kept;
             if (read0?.party && !kept && teamGuard.held === 1) diag('live', { type: 'teamSwapHeld', size: read0.party.length, down: read0.party.filter((m) => m && m.maxHp > 0 && m.hp === 0).length, inBattle });
             const res = read0?.party && !kept ? null : read0;
+            // the self-check (shared/live/selfcheck.mjs): reads that keep failing their checks make the team "unsure"
+            noteSelf(lc.see({ res: read0, state, gen: entry.gen }));
             // 3DS: the party's address moved to another update's (a copy that stood still, ticket #35)
             for (const ev of state.g67Log?.splice(0) || []) diag('live', { type: 'ctrPartySwitch', ...ev, runs: state.ctrVersion ?? null });
             // (again when the ROM's data came only on a later try – the server couldn't read the file at first)
@@ -1285,6 +1326,8 @@ export function GameSession({ session, mode }) {
               const curatedCaps = hg || ((!!rd?.vanilla || rd?.header?.system === '3ds') && !!gymCapsFamily(target.gameId));
               fc = new FeatureCheck(romFeatures(rd, addresses, { curatedCaps }));
               fc.noteTypes(romFeatures(rd, addresses).types);
+              lc.setRom(rd, addresses, { curatedCaps, hackId: target.hackId || null, randomized: target.kind === 'run' && pairRandoOk(manifest) });
+              verifiedTable().then(() => !stopped && setConf(lc.confidence(fc?.status() || null)));
             }
             // An expanded engine's team is searched for – and there is none before the first Pokémon (Run & Bun's
             // intro takes minutes). Searching never stops: it used to give up after ~30 s without a team, so the
@@ -1304,7 +1347,21 @@ export function GameSession({ session, mode }) {
                 locateCtrParty(ent, { read: e.read, watch: e.watch }, state, { team })
                   .then((r) => r && diag('live', { type: 'ctrPartySearch', why, ...r }), () => {});
               };
-              const canSearch = entry.gen === 6 && e.watch && !inBattle && !state.g67Search && !state.ctrBagSearch && (ctrNoTeam.searches || 0) < 6;
+              // (Gen 7 too since 3.2.3 – gen67.mjs headedPartyAt; not checked in a real Gen 7 game yet)
+              const canSearch = entry.gen >= 6 && e.watch && !inBattle && !state.g67Search && !state.ctrBagSearch && (ctrNoTeam.searches || 0) < 6;
+              // ticket #98: asked for (a wild battle ended, a question is about to be asked, "I caught it") – searched now,
+              // whatever the address read holds; readGen67 moves to a found party that has a Pokémon new to the team
+              const pc = partyCheck.current;
+              pc.can = entry.gen === 6 && !!e.watch;
+              if (pc.can && pc.want > pc.start && Date.now() - pc.start > 8000 && !inBattle && !state.g67Search && !state.ctrBagSearch && hereNow && !e.paused?.()) {
+                const start = (pc.start = Date.now());
+                ctrNoTeam.searched = start;
+                locateCtrParty(ent, { read: e.read, watch: e.watch }, state, { team: lastTeam })
+                  .then((r) => r && diag('live', { type: 'ctrPartySearch', why: 'recheck', ...r }), () => {})
+                  .finally(() => {
+                    if (pc.start === start) pc.done = Date.now();
+                  });
+              }
               if (res?.party?.length) {
                 if (ctrNoTeam.told && !ctrNoTeam.found) diag('live', { type: 'ctrTeamFound', after: Math.round((Date.now() - ctrNoTeam.since) / 1000), version: state.g67 != null ? entry.partyAddrs?.[state.g67]?.version || null : null, found: state.g67Extra?.[0]?.addr && state.g67 >= (entry.partyAddrs?.length || 0) ? state.g67Extra[0].addr : null, runs: state.ctrVersion ?? null });
                 ctrNoTeam.found = true;
@@ -1329,7 +1386,15 @@ export function GameSession({ session, mode }) {
               const seen = readLiveBattle(ent, e.read, TT, state, res.party);
               // a catching demo (an NPC's battle – Wally's, the old man's, the Dude's, Lyra's, Juniper's …) is no battle of
               // the player's: no encounter, no missed encounter, no catch chance, no cause of death – the tracker skips it
-              const fight = playerBattle(seen);
+              // a 3DS wild battle begun without a ball in the bag can't end in a catch (Omega Ruby / Alpha Sapphire: Birch's
+              // rescue on Route 101) – no "not caught?" for it and no catch chance. The bag as read outside battles just
+              // before (throwing the last ball leaves none – that battle can still be missed); unknown: as before. (#78)
+              const fight0 = playerBattle(seen);
+              if (!fight0) {
+                fightBalls = null;
+                if (ent.platform === '3ds' && isRun && Date.now() - (ballsOut?.at || 0) > 3000) ballsOut = { n: readBalls(ent, e.read, state), at: Date.now() };
+              } else if (fightBalls === null) fightBalls = !(fight0.kind === 'wild' && ballsOut?.n === 0 && Date.now() - ballsOut.at < 20000);
+              const fight = fight0 && fightBalls === false && !fight0.balls ? { ...fight0, balls: 'none' } : fight0;
               // (a Pokémon at 0 HP counts once two reads in a row say so, in a battle only one that has been out in it –
               // the tracker files deaths from this party)
               const party = confirmFaints(withBattleHp(res.party, fight, state), state, fight);
@@ -1345,6 +1410,7 @@ export function GameSession({ session, mode }) {
               // "not caught": it may still be running, #21)
               const ended = isRun ? missedTr.current.see(fight, Date.now(), hereNow, { unsure: battleEndUnsure(state) }) : null;
               if (ended) wildEndRef.current?.(ended);
+              if (ended && entry.gen === 6) partyCheck.current.want = Date.now(); // (the party looked for again – ticket #98)
               setDemo(!!seen && !fight);
               inBattle = !!seen;
               noteMons([...res.party, ...(res.boxes || []), ...(res.box || [])]);
@@ -1360,7 +1426,8 @@ export function GameSession({ session, mode }) {
                 fc.noteParty(res.party);
                 fc.noteNames(res.party, { itemName: (m) => (typeof m.item === 'string' ? m.item : m.itemOwn ? m.itemName || '' : itemName(m.item, gen)), moveName });
                 fc.noteLocation(hereNow);
-                fc.noteBattle(seen);
+                fc.noteBattle(seen, entry.gen);
+                noteSelf(lc.see({ res: null, state: null, fight: seen, gen: entry.gen }));
                 const keys = [...res.party, ...(res.boxes || [])].map((m) => m.key);
                 if (!seenKeys) seenKeys = new Set(keys);
                 const joined = keys.filter((k) => !seenKeys.has(k));
@@ -1371,6 +1438,7 @@ export function GameSession({ session, mode }) {
                 if (ch.changed) {
                   diag('features', { status: ch.status, why: ch.why });
                   setFeatures(ch.status);
+                  setConf(lc.confidence(ch.status));
                 }
               }
               // the battle goes along: a Pokémon that falls in it gets the opponent as its cause of death; the level caps
@@ -1485,7 +1553,12 @@ export function GameSession({ session, mode }) {
     if (!isRun) return undefined;
     const id = setInterval(() => {
       const tr = missedTr.current;
-      const due = tr.due(Date.now());
+      const now = Date.now();
+      // (3DS: the question waits for one more search for the team, asked for here when its time comes near – #98)
+      const pc = partyCheck.current;
+      const from = tr.recheckFrom(now);
+      if (from && pc.want < from) pc.want = now;
+      const due = tr.due(now, pc);
       const add = due.filter((q) => askRef.current(q));
       const dupe = due.find((q) => !add.includes(q) && dupeRef.current(q));
       if (dupe && modeRef.current === 'full') flash(t('play.missedDupe', 'Wild {species} got away – dupes clause, it doesn’t count.', { species: speciesName(dupe.foe.species) }), 3500);
@@ -1496,7 +1569,35 @@ export function GameSession({ session, mode }) {
     }, 1000);
     return () => clearInterval(id);
   }, [isRun]);
-  const asked = !battle && mode === 'full' && !pendingLoad && !confirmReset && doc && manifest
+  // "I caught it" (any game): the team – and the PC where souldew reads it – is looked at again right away (on the 3DS the
+  // party is searched for anew). Found: the catch is filed the usual way and the question goes. → found
+  const caughtSaid = (q) => new Promise((resolve) => {
+    const t0 = Date.now();
+    const pc = partyCheck.current;
+    pc.want = t0;
+    const id = setInterval(() => {
+      const now = Date.now();
+      const found = missedTr.current.caughtAt(q) > 0;
+      const looked = pc.can ? pc.start >= t0 && pc.done >= pc.start && now - pc.done >= RECHECK_READS : now - t0 >= RECHECK_READS;
+      if (!found && !looked && now - t0 < 15000) return;
+      clearInterval(id);
+      if (found) {
+        setQuestions((qs) => qs.filter((x) => x !== q));
+        flash(t('play.missedFound', 'Found it – {species} counts.', { species: speciesName(q.foe.species) }), 3000);
+      }
+      resolve(found);
+    }, 250);
+  });
+  // … not found: the board's manual entry (the same dialog: dupes, rules, the partners get it with the next sync)
+  const manualDone = () => {
+    const m = manualFor;
+    setManualFor(null);
+    if (!m || !doc) return focusGame();
+    if (encounter(doc, m.area, me)) setQuestions((qs) => qs.filter((x) => x !== m.q));
+    else if (m.made) doc.set(`area:${m.area}`, null); // (an area made for it and left empty goes again)
+    focusGame();
+  };
+  const asked = !battle && mode === 'full' && !pendingLoad && !confirmReset && !manualFor && doc && manifest
     ? openQuestions(questions, { caughtAt: (q) => missedTr.current.caughtAt(q), stillOpen: (q) => askRef.current(q), areaOf: (q) => areaRef.current(q) })[0] || null
     : null;
 
@@ -1815,12 +1916,12 @@ export function GameSession({ session, mode }) {
   // Shared World (docs/MULTIPLAYER.md › 9, lib/sharedworld.mjs): the partners walk in this game when they're on the
   // same map – never in a link session, a solo run or a game without the tables (the player page checks the ROM)
   const worldOk = isRun && !solo && !target.link && WORLD_SYSTEMS.includes(target.system) && !!link && others.length > 0;
-  // (a DS game in another language – found by its family, its party searched for: the Shared World's tables are the
-  // English version's; the switch isn't there, a line says why – a French Platinum's players didn't see each other)
-  const worldLanguage = (e) => !!e?.scanOnly && !!e.world && e.platform === 'nds';
+  // the switch itself is there in every run with partners: where Shared World can't work it is greyed with the reason
+  // (shared/worldwhy.mjs) – another language, a hack, Gen 5, a partner offline or in another game, a trade running …
+  const worldShow = isRun && !solo && !!link && others.length > 0;
   const [worldOn, setWorldOnState] = useState(() => worldEnabled(target.runId));
   const [worldNear, setWorldNear] = useState(0);
-  const [worldSupported, setWorldSupported] = useState(false); // the player page knows this game's memory
+  const [worldPage, setWorldPage] = useState(null); // what the player page found: { ok (a table), why } – null: not yet
   const [worldOwnFollow, setWorldOwnFollow] = useState(true); // (HeartGold/SoulSilver walk your Pokémon themselves)
   const worldRef = useRef(null);
   const setWorldOn = (on) => {
@@ -1839,6 +1940,8 @@ export function GameSession({ session, mode }) {
   const worldLead = worldOk ? leadOf(myParty) : null;
   const leadKey = JSON.stringify(worldLead);
   const linkIdle = !linkPlay || linkPlay.phase === 'idle' || linkPlay.phase === 'ended';
+  // (a trade or battle running: nobody is drawn – the switch says why)
+  const worldLinkBusy = !!target.link || !linkIdle;
   const worldPlayers = {};
   const worldActions = {};
   if (worldOk && names) {
@@ -1863,11 +1966,11 @@ export function GameSession({ session, mode }) {
       if (tg?.battleOf(s)) worldActions[s].watch = true;
     }
   }
-  const worldKey = JSON.stringify([worldPlayers, worldActions, worldOn]);
+  const worldKey = JSON.stringify([worldPlayers, worldActions, worldOn, worldLinkBusy]);
   useEffect(() => {
     if (!worldOk) return undefined;
     const w = new SharedWorld({
-      sync: link, me, frame: () => frame.current, onNear: setWorldNear, onSupported: (ok, o) => (setWorldSupported(ok), setWorldOwnFollow(o?.follow !== false)), rps: rpsFor(link), lead: worldLead, follow: followOn,
+      sync: link, me, frame: () => frame.current, onNear: setWorldNear, onSupported: (ok, o) => (setWorldPage({ ok, why: o?.why ?? null }), setWorldOwnFollow(o?.follow !== false)), rps: rpsFor(link), lead: worldLead, follow: followOn,
       onAction: async (kind, slot) => {
         if (kind === 'rps-limit') return void toast({ kind: 'soul', title: t('world.rps', 'Rock-paper-scissors'), text: t('rps.limit', 'Not so fast – try again in a few seconds.') });
         if (kind.startsWith('rps-')) return;
@@ -1888,7 +1991,7 @@ export function GameSession({ session, mode }) {
     };
   }, [worldOk, link, me]);
   useEffect(() => {
-    worldRef.current?.update({ players: worldPlayers, actions: worldActions, enabled: worldOn, lead: worldLead, follow: followOn });
+    worldRef.current?.update({ players: worldPlayers, actions: worldActions, enabled: worldOn && !worldLinkBusy, lead: worldLead, follow: followOn });
   }, [worldKey, worldOk, leadKey, followOn]);
   const watchPartnerRef = useRef(null);
   watchPartnerRef.current = watchPartner;
@@ -1911,8 +2014,14 @@ export function GameSession({ session, mode }) {
   const runRules = isRun && doc && manifest ? getRules(doc, manifest) : null;
   const cheatIds = cheatGame ? cheatGame.split(',') : []; // this game's (cheatsFor)
   const allowedHere = (id) => !isRun || (!!runRules && cheatAllowed(runRules, id));
+  // (no cheats for this game: said why – a hack, another language, a game souldew doesn't read, or not read yet)
+  const cheatEntry = liveRef.current?.entry || null;
+  const cheatNone = liveState.status === 'hack' || cheatEntry?.hack ? t('cheat.whyHack', 'Not available for this ROM hack.')
+    : cheatEntry?.scanOnly ? t('cheat.whyLanguage', 'Not available in this language of the game yet – the English (US) version has them.')
+      : liveState.status === 'searching' && !cheatEntry ? t('cheat.waiting', 'Available once live tracking has found your team.')
+        : t('cheat.unsupported', 'Not available for this game.');
   const cheatWhyOf = (id) => ({
-    unsupported: t('cheat.unsupported', 'Not available for this game.'),
+    unsupported: cheatNone,
     off: t('cheat.off', 'Cheats are off in this run’s rules.'),
     linked: t('cheat.linked', 'Not during a link session – every player’s game has to stay the same.'),
     waiting: t('cheat.waiting', 'Available once live tracking has found your team.'),
@@ -1966,19 +2075,12 @@ export function GameSession({ session, mode }) {
   partnersShownRef.current = partnersShown;
   // (a partner in a battle: the strip under their picture – live tracking's view of it)
   const tgBelow = tg ? (slot, where) => html`<${BattleStrip} slot=${slot} variant=${where} />` : null;
-  // The dock (views/playdock.mjs): right of a tall picture, under a wide one – the side where the picture comes out
-  // bigger (lib/playlayout.mjs), decided anew whenever the play area or the game's layout changes.
-  const dockH = dockHeight(Math.max(1, slots.length));
-  const side = dockSide(area, arn, { dockH });
-  const pic = full && area ? pictureFor(area, arn, side, { dockH, folded }) : null;
-  // next to a tall picture with room to spare the dock widens and the partners' games get a column of their own – sized
-  // with the dock open, so it never changes while you play (a battle, folding)
-  const open = full && area ? pictureFor(area, arn, side, { dockH }) : null;
-  const dockW = side === 'right' && partnersShown && open ? rightDockWidth(area, Math.max(open.w, barSize?.w || 0)) : DOCK_W;
-  const wide = dockW >= DOCK_W + 220;
-  // folding a dock that gives the picture nothing (it is limited the other way) leaves everything where it was
-  const keep = folded && pic && open && pic.w === open.w && pic.h === open.h;
-  const hereArea = isRun && here && doc && manifest ? areaOfHere(doc, manifest, genOfRun(manifest, runData), here) : null;
+  // The cards around the game (views/playzones.mjs): the arrangement's layout (shared/playlayouts.mjs) – one per screen
+  // arrangement, switching by itself with the screens; sized below, once the cards are known (lib/playlayout.mjs).
+  const arr = arrangementOf(target.system, layout, layout3ds);
+  const layouts = usePlayLayouts();
+  // "Arrange" (views/playzones.mjs): the draft layout while it is open; a card's "Open in a window" sends its area there
+  const arrange = useArrange({ arr, layouts, save: savePlayLayouts, onUndockCard: undock.available ? (id) => undock.open(groupOfCard(id)) : null });
   // the level cap against your strongest Pokémon (as RunStrip shows it) – for the strip's dot and the attention card
   const capNow = (() => {
     if (!isRun || !doc || !manifest || doc.get('run:status', null) || !getRules(doc, manifest).levelCaps) return null;
@@ -1999,7 +2101,8 @@ export function GameSession({ session, mode }) {
               <button class="btn small primary" onClick=${() => { actions.confirmLoad(); focusGame(); }}>${t('play.loadConfirmYes', 'Load')}</button>
               <button class="btn small ghost" data-pad-back onClick=${() => { actions.cancelLoad(); focusGame(); }}>${t('common.cancel', 'Cancel')}</button>
             </div>`}
-            ${asked && html`<${MissedPrompt} key=${asked.id} missed=${asked.foe} here=${asked.here} onDone=${(no) => { setQuestions((qs) => (no ? dropQuestion(qs, asked, { areaOf: (q) => areaRef.current(q) }) : qs.filter((q) => q !== asked))); focusGame(); }} />`}
+            ${asked && html`<${MissedPrompt} key=${asked.id} missed=${asked.foe} here=${asked.here} onDone=${(no) => { setQuestions((qs) => (no ? dropQuestion(qs, asked, { areaOf: (q) => areaRef.current(q) }) : qs.filter((q) => q !== asked))); focusGame(); }}
+              onCaught=${() => caughtSaid(asked)} onManual=${(area, made) => setManualFor({ area, made, species: asked.foe.species, q: asked })} />`}
             ${confirmReset && html`<div class="screen-confirm" role="alertdialog" aria-live="assertive">
               <span class="grow">${t('play.resetConfirm', 'Reset the game? Unsaved progress is lost.')}</span>
               <button class="btn small primary" onClick=${() => { setConfirmReset(false); emu()?.restart(); resyncRef.current?.('reset'); revealNow(); payRef.current?.restarted(); focusGame(); }}>${t('play.resetYes', 'Reset')}</button>
@@ -2201,41 +2304,66 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
     const id = setInterval(sync, 400);
     return () => clearInterval(id);
   }, [phase, isRun, doc, me]);
-  // a battle starts while the dock is folded: its helper is one click away
+  // a battle starts while the cards are folded, or while the battle helper is in a window of its own: one line over the
+  // game says so (folded: one click away)
   const battleKey = battle?.enemy ? `${battle.kind}:${battle.enemy.species}:${battle.enemy.level}` : null;
   const battleSeen = useRef(null);
+  const battleAway = undock.away('battle');
   useEffect(() => {
     const prev = battleSeen.current;
     battleSeen.current = battleKey;
-    if (!battleKey || prev || !folded || overview.open || mode !== 'full') return; // (the overview window shows it already)
+    if (!battleKey || prev || !(folded || battleAway) || mode !== 'full') return;
     const f = battle.enemy;
-    attnShow({ kind: 'battle', section: 'battle', title: battle.kind === 'trainer' ? t('attn.trainer', 'Trainer battle: {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level })
-      : t('attn.wild', 'Wild {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level }), text: t('attn.battleHelp', 'The battle helper is ready in the panel.') });
+    attnShow({ kind: 'battle', section: battleAway ? null : 'battle', title: battle.kind === 'trainer' ? t('attn.trainer', 'Trainer battle: {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level })
+      : t('attn.wild', 'Wild {mon} Lv {lv}', { mon: speciesName(f.species), lv: f.level }),
+    text: battleAway === 'all' ? t('attn.battleCompanion', 'The battle helper is in the companion window.') : battleAway ? t('attn.battleWindow', 'The battle helper is in its own window.')
+      : t('attn.battleHelp', 'The battle helper is ready in the panel.') });
   }, [battleKey]);
-  // the overview window mirrors the dock (lib/overview.mjs): what it shows goes there while it is open
-  useOverviewSync(overview.open, { doc, manifest, runData, me, live: { label: target.label, isRun, here, liveOn: liveState.status === 'live', status: liveState.status,
-    game: liveRef.current?.entry || null, gen: gameGen, battle: battle?.enemy ? battle : null, mine: myParty, liveGame, noMoves: features?.moves === 'no', noItems: features?.items === 'no' } });
+  // the area windows mirror the cards (lib/overview.mjs): what they show goes there while one is open; "Back to the
+  // main window" from one of them comes back as an action
+  useOverviewSync(undock.any, { doc, manifest, runData, me, live: { label: target.label, isRun, here, liveOn: liveState.status === 'live', status: liveState.status,
+    game: liveRef.current?.entry || null, gen: gameGen, battle: battle?.enemy ? battle : null, mine: myParty, liveGame, noMoves: features?.moves === 'no', noItems: features?.items === 'no',
+    online: onlineSlots ? [...onlineSlots].sort() : [], system: target.system, partners: partnersShown } }, (a) => {
+    if (a.action === 'redock') undock.close(a.group);
+  });
+  // Arrange: Esc cancels (the bar has the keyboard while it is open – the game keeps running)
+  useEffect(() => {
+    if (!arrange.editing) return undefined;
+    // (first, in the capture phase – the page's own Esc handling must not take it; an open menu closes first)
+    const esc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.session .zmenu')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      arrange.cancel();
+      focusGame();
+    };
+    addEventListener('keydown', esc, true);
+    return () => removeEventListener('keydown', esc, true);
+  }, [arrange.editing]);
 
-  // ---- the dock's parts ------------------------------------------------------------------------------------------------
-  const head = html`<div class="dock-title"><b class="ellipsis" title=${target.label}>${target.label}</b>
-      ${phase === 'running' && html`<${SaveAge} savedAt=${guard.savedAt} hasSave=${guard.hasSave} dirty=${guard.dirty} />`}</div>
-    ${isRun && html`<button class="btn small ghost" onClick=${() => navigate('soullink', { run: target.runId })}><${Icon} name="link" size=${14} />${t('play.board', 'Board')}</button>`}
-    ${overview.available && html`<button class="btn icon ghost" title=${t('overview.openHint', 'Open this panel in a window of its own – drag it to another screen')} aria-label=${t('overview.open', 'Open in a window')}
-      onClick=${() => { overview.openWindow(); focusGame(); }}><${Icon} name="popout" size=${14} /></button>`}
-    <button class="btn icon ghost" title=${t('play.close', 'Close game')} aria-label=${t('play.close', 'Close game')} onClick=${actions.close}><${Icon} name="close" size=${14} /></button>`;
+  // ---- the cards ---------------------------------------------------------------------------------------------------
   const placeEl = html`
     ${slow && html`<${SlowChip} slow=${slow} isDs=${isDs} native=${nativeOn} onClose=${() => { setSlow(null); focusGame(); }} />`}
     ${ffHint && html`<${FfScaleChip} hint=${ffHint} onClose=${() => { setFfHint(null); focusGame(); }} onNever=${ffHintNever} />`}
-    <${LocationSign} here=${here} live=${liveState.status === 'live'} isRun=${isRun} game=${liveRef.current?.entry} />
-    ${isRun && names && html`<${RunStrip} mine=${myParty} onRules=${() => setRulesOpen(true)} />`}`;
+    <${LocationSign} here=${here} live=${liveState.status === 'live'} isRun=${isRun} game=${liveRef.current?.entry} />`;
+  const capEl = isRun && names && html`<${RunStrip} mine=${myParty} onRules=${() => setRulesOpen(true)} />`;
   const battleEl = battle?.enemy && html`<${BattlePanel} battle=${battle} mine=${myParty} gen=${gameGen} game=${liveGame} isRun=${isRun}
     collapsed=${panelPrefs.collapsed} onPrefs=${setPanelPrefs} hitsOpen=${panelPrefs.hits} noMoves=${features?.moves === 'no'} />`;
   const groups = isRun && names && !solo && !isTogether(manifest);
-  const teamEl = html`
+  // why the Shared World switch is greyed (shared/worldwhy.mjs) – partners: online, and whether their game has these maps
+  const worldGames = isRun && manifest && isTogether(manifest) ? togetherGames(doc, manifest, me) : null;
+  const famOf = (id) => (id ? worldFamily({ id, root: gameById(id)?.variantOf || id }) : null);
+  const myFam = worldGames ? worldFamily(worldGames[me]) : famOf(builtGameOf(manifest, me));
+  const worldPartners = worldShow ? others.map((s) => {
+    const fam = worldGames ? worldFamily(worldGames[s]) : famOf(builtGameOf(manifest, s));
+    return { slot: s, online: !!onlineSlots?.has(s), same: myFam && fam ? myFam === fam : null };
+  }) : [];
+  const worldWhyNow = worldShow ? worldWhy({ system: target.system, gen: gameGen, page: worldOk ? worldPage : null, linkBusy: worldLinkBusy, partners: worldPartners }) : null;
+  const liveEl = html`
     <${LiveStatus} status=${liveState.status} phase=${phase} names=${names} me=${me} others=${others}
       onResync=${isRun && !isTogether(manifest) && ['live', 'searching'].includes(liveState.status) ? resync : null}
-      extra=${html`${worldOk && worldSupported && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} follow=${followOn} onFollow=${worldOwnFollow ? setFollowOn : null} />`}
-        ${worldOk && !worldSupported && worldLanguage(liveRef.current?.entry) && html`<span class="tiny muted">${t('world.needsEnglish', 'Showing partners in your game needs the English (US) version of this game – the other languages keep their memory elsewhere. Trading and battling in the Union Room work in every language.')}</span>`}
+      extra=${html`${worldShow && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} why=${worldWhyNow ? worldWhyText(worldWhyNow, worldWhySlots(worldWhyNow, worldPartners).map((s) => names?.[s]?.name || s.toUpperCase())) : ''}
+          note=${worldPage?.why === 'checking' ? t('world.checking', 'checking where you stand …') : ''} follow=${followOn} onFollow=${worldOwnFollow && worldPage?.ok && worldPage.why !== 'unsafe' ? setFollowOn : null} />`}
         ${ownGame && html`<${PingButton} />`}`} />
     ${liveState.status === 'unsupported' && html`<span class="small muted">${isRun
       ? t('play.liveUnsupportedRun', 'This ROM isn’t in the memory table (other language or a hack with a changed layout). The run still works – enter catches by hand.')
@@ -2245,60 +2373,98 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       ? t('play.liveHackRun', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon. The run still works: enter catches by hand.')
       : t('play.liveHackSolo', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon.')}</span>`}
     ${ctrUpdateNote(ctrUpdate, liveState.status === 'live') && html`<span class="small muted">${ctrUpdateNote(ctrUpdate, liveState.status === 'live')}</span>`}
+    <${ConfidenceNote} conf=${conf} live=${liveState.status === 'live'} isRun=${isRun} />
     ${ballsNote && html`<p class="tiny muted balls-note" role="note">${solo ? t('play.ballsNoteSolo', 'Before your first Poké Balls nothing counts.')
-      : t('play.ballsNote', 'Before your first Poké Balls nothing counts for you – only a partner’s loss still takes your linked Pokémon along.')}</p>`}
-    ${groups && side === 'bottom'
-      ? html`<${GroupTrack} mine=${myParty} gen=${gameGen} here=${hereArea} />`
-      : isRun && names
-        ? html`<${LinkedPairs} mine=${myParty} gen=${gameGen} compact=${!!battle?.enemy} />`
-        : liveState.status !== 'unsupported' && liveState.status !== 'hack' && liveState.status !== 'romdata' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout=${side === 'bottom' ? 'row' : 'grid'}
-          accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${features?.items === 'no'} />`}`;
-  // the link session (trades and battles, views/linkplay.mjs): its bar lives in the dock while the game is big – first on
-  // the right, next to the place at the bottom; the folded strip shows its dot (and a question waits over the game)
+      : t('play.ballsNote', 'Before your first Poké Balls nothing counts for you – only a partner’s loss still takes your linked Pokémon along.')}</p>`}`;
+  const teamEl = isRun && names
+    ? html`<${LinkedPairs} mine=${myParty} gen=${gameGen} compact=${!!battle?.enemy} />`
+    : liveState.status !== 'unsupported' && liveState.status !== 'hack' && liveState.status !== 'romdata' && html`<${PartyGrid} party=${myParty} gen=${gameGen} compact layout="grid"
+      accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${features?.items === 'no'} />`;
+  // the link session (trades and battles, views/linkplay.mjs): its bar goes first where "Who is playing" is; a question
+  // waits over the game while the cards are folded (or all in windows of their own)
   const linkOn = !!(linkPlay && linkSessions && linkPlay.phase !== 'idle');
   const raidShown = isRun && !solo ? raidShownNow : null;
   const linkAsks = linkOn && LINK_ASKS.includes(linkPlay.phase);
   const linkSec = linkOn && { id: 'link', label: t('linkplay.title', 'Link'), icon: 'link', node: html`<${LinkBar} inline />`, dot: linkAsks ? 'warn' : 'live' };
-  // a raid (views/raid.mjs): first in the dock while there is one to show – the invite, the pool, the result
+  // a raid (views/raid.mjs): first there too while there is one to show – the invite, the pool, the result
   const raidSec = raidShown && { id: 'raid', label: t('raid.title', 'Raid'), icon: 'bolt', node: html`<${RaidDock} species=${battle?.kind === 'trainer' ? battle.enemy?.species : null} gen=${gameGen} />`, dot: raidShown.asks ? 'warn' : 'live' };
-  const placeSec = { id: 'place', label: t('dock.place', 'Place and rules'), icon: 'map', node: placeEl,
-    dot: capNow?.state === 'over' ? 'bad' : capNow?.state === 'at' || capNow?.state === 'near' || slow || ffHint ? 'warn' : '' };
-  const sections = [
-    raidSec,
-    ...(side === 'bottom' ? [placeSec, linkSec] : [linkSec, placeSec]),
-    battleEl && { id: 'battle', label: t('battle.title', 'Battle'), icon: 'bolt', node: battleEl, dot: 'live' },
-    { id: 'team', label: groups ? t('pairs.titleGroup', 'Linked groups') : t('play.yourTeam', 'Your team'), icon: groups ? 'link' : 'ball',
-      node: html`<div class="screen dock-screen">${teamEl}</div>` },
-    partnersShown && { id: 'partners', label: t('ps.screens', 'Partner screens'), icon: 'eye',
-      node: html`<${PartnerTiles} link=${link} system=${target.system} side=${side} pl=${pl} below=${tgBelow}
-        box=${wide ? { w: dockW - DOCK_W - 12, h: (area?.h || 600) - 40 } : { w: DOCK_W, h: 380 }} />` },
-  ].filter(Boolean);
-  const who = partnersShown ? others.map((s) => ({ slot: s, name: names[s]?.name || s.toUpperCase(), on: !!onlineSlots?.has(s) })) : [];
-  const showAttn = (item) => {
-    setFolded(false);
-    requestAnimationFrame(() => requestAnimationFrame(() => revealIn(dockRef.current, item.section, item.area)));
+  const groupCtx = { groups: !!groups, players: slots.length };
+  const card = (id, node, extra = {}) => ({ label: cardLabel(id, groupCtx), icon: id === 'team' && !groups ? 'ball' : CARD_ICON[id], node: node || null, ...extra });
+  // every card this game can have (null: not this game's – the level cap outside a run, the partners in a solo run)
+  const cards = {
+    place: card('place', here || liveState.status === 'live' || slow || ffHint ? placeEl : null, { dot: capNow?.state === 'over' ? 'bad' : capNow?.state === 'at' || capNow?.state === 'near' || slow || ffHint ? 'warn' : '' }),
+    cap: isRun && names ? card('cap', capEl) : null,
+    battle: card('battle', battleEl, { dot: 'live' }),
+    live: card('live', liveEl),
+    team: card('team', teamEl),
+    partners: partnersShown ? card('partners', null, { render: (box) => html`<${PartnerTiles} link=${link} system=${target.system} side="right" pl=${pl} below=${tgBelow} box=${box} cropAuto />` }) : null,
   };
-  // the stage is as wide as the picture (or the game bar, when that is wider), the dock right next to it
+  // the layout now (the draft while arranging), what each zone shows, and the sizes (lib/playlayout.mjs playPlan)
+  const editing = full && arrange.editing;
+  const preset = editing ? arrange.draft : presetFor(layouts, arr);
+  const items = zoneItems(preset, cards, undock.away, { editing });
+  const zonesOn = editing ? { left: true, right: true, bottom: true } : items.has;
+  const plan0 = full && area ? playPlan(area, arn, preset, zonesOn, { folded: folded && !editing, strip: editing && !items.bottom.length ? 76 : STRIP_H, stageMin: barSize?.w || 0 }) : null;
+  const plan = plan0 && { ...plan0, mid: plan0.kind === 'band' && (editing || items.has.bottom) };
+  const pic = plan?.pic?.w ? plan.pic : null;
+  const allAway = undock.has('all');
+  const pill = allAway && undock.list.find((x) => x.group === 'all');
+  const extras = [raidSec, linkSec].filter(Boolean);
+  // the bars over the game when nothing shows them: folded, everything in the companion window, or no zone at all
+  const barsOnStage = full && !editing && (folded || plan?.kind === 'solo');
+  const who = partnersShown ? others.map((s) => ({ slot: s, name: names[s]?.name || s.toUpperCase(), on: !!onlineSlots?.has(s) })) : [];
+  const stripSections = [...extras, ...['place', 'cap', 'battle', 'live', 'team', 'partners']
+    .filter((id) => cards[id] && (cards[id].node || cards[id].render) && !preset.hidden.includes(id) && !undock.away(id)).map((id) => ({ id, ...cards[id] }))];
+  const showAttn = (item) => {
+    const away = item.section ? undock.away(item.section) : null;
+    if (away) return undock.open(away); // (to the front of its screen)
+    setFolded(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => revealIn(bodyRef.current, item.section, item.area)));
+  };
+  const head = html`<div class="dock-title"><b class="ellipsis" title=${target.label}>${target.label}</b>
+      ${phase === 'running' && html`<${SaveAge} savedAt=${guard.savedAt} hasSave=${guard.hasSave} dirty=${guard.dirty} />`}</div>
+    ${isRun && html`<button class="btn small ghost" onClick=${() => navigate('soullink', { run: target.runId })}><${Icon} name="link" size=${14} />${t('play.board', 'Board')}</button>`}
+    <button class="btn icon ghost" title=${t('arrange.openHint', 'Arrange the cards around the game')} aria-label=${t('arrange.title', 'Arrange')} onClick=${arrange.start}><${Icon} name="columns" size=${14} /></button>
+    ${undock.available && html`<${UndockMenu} groups=${undockGroups(cards)} ctx=${groupCtx} onOpen=${(g) => { undock.open(g); focusGame(); }} onArrange=${arrange.start} />`}
+    <button class="btn icon ghost" title=${t('play.close', 'Close game')} aria-label=${t('play.close', 'Close game')} onClick=${actions.close}><${Icon} name="close" size=${14} /></button>
+    ${!editing && plan && !plan.strip && html`<button class="btn icon ghost dock-fold" title=${`${t('dock.fold', 'Fold the panel')} (${shortcut('Mod+I')})`} aria-label=${t('dock.fold', 'Fold the panel')} aria-expanded="true"
+      onClick=${() => setFolded(true)}><${Icon} name=${plan.kind === 'band' ? 'chevDown' : 'panelRight'} size=${16} /></button>`}`;
+  // the stage is as wide as the picture (or the game bar, when that is wider); the zones around it (views/playzones.mjs)
   const stageW = pic ? Math.max(pic.w, barSize?.w || 0) : 0;
-  const sizes = pic ? `--pic-w:${pic.w}px;--pic-h:${pic.h}px;--stage-w:${stageW}px;--dock-w:${dockW}px;--dock-h:${dockH}px;--bar-h:${BAR_H}px` : '';
-  return html`<div class=${`session ${mode} ${full ? `dock-${side} ${folded ? 'dock-folded' : ''} ${keep ? 'dock-keep' : ''} ${pic ? 'sized' : ''}` : ''} ${fs && full ? 'is-fs' : ''} ${isDs ? 'ds' : ''}`} data-v=${docVersion} style=${sizes}>
+  const sizes = pic ? `--pic-w:${pic.w}px;--pic-h:${pic.h}px;--stage-w:${stageW}px;--bar-h:${BAR_H}px` : '';
+  return html`<div class=${`session ${mode} ${full ? `zl-${plan?.kind || 'cols'} ${folded ? 'dock-folded' : ''} ${pic ? 'sized' : ''} ${editing ? 'arranging' : ''}` : ''} ${fs && full ? 'is-fs' : ''} ${isDs ? 'ds' : ''}`}
+    data-v=${docVersion} style=${sizes} role=${editing ? 'dialog' : undefined} aria-modal=${editing ? 'true' : undefined} aria-label=${editing ? t('arrange.title', 'Arrange') : undefined}>
     <div class="mini-head">
       <${Led} on=${phase === 'running' && !paused} color="green" /><span class="grow ellipsis">${target.label}</span>
       ${btn('close', t('play.close', 'Close game'), actions.close)}
     </div>
-    <div class="session-body" ref=${bodyRef}>
-      <div class="session-stage">
+    ${full && (editing || pill || (plan?.kind === 'solo' && !folded)) && html`<div key="top" class=${`session-top ${editing ? 'arranging' : ''}`}>
+      ${editing ? html`<${EditBar} edit=${arrange} layouts=${layouts} cards=${cards}
+        onSaveCustom=${(name, p) => savePlayLayouts(withCustom(layouts, name, p))}
+        onApplyCustom=${(id) => arrange.setDraft(presetFor(applyCustom(layouts, arr, id), arr))}
+        onDeleteCustom=${(id) => savePlayLayouts(withoutCustom(layouts, id))} />`
+        : html`${plan?.kind === 'solo' && !folded && html`<div class="solo-head dock-head">${head}</div>`}
+          ${pill && html`<${AwayPill} display=${pill.display} displays=${pill.displays} onBack=${() => undock.close('all')} />`}`}
+    </div>`}
+    <div class="session-body" key="body" ref=${bodyRef} style=${full && plan ? gridStyle(plan, GAP) : ''}>
+      <div class="session-stage" key="stage">
         ${screenEl}
         ${barEl}
         ${statesOpen && full && html`<${StatePanel} id=${target.stateId} core=${core} gen=${gameGen} version=${statesVer} selected=${sel}
           onClose=${closeStates} onSave=${(n) => actions.quicksave(n)} onLoad=${(n) => { setStatesOpen(false); actions.quickload(n); }} />`}
-        ${full && folded && linkAsks && html`<${LinkBar} stage />`}
-        ${full && folded && !linkAsks && raidShown && (raidShown.asks || raidShown.over || raidShown.phase === 'countdown') && html`<${RaidDock} stage species=${battle?.enemy?.species} gen=${gameGen} />`}
-        ${full && html`<${AttentionCard} attn=${attn} onShow=${showAttn} />`}
+        ${barsOnStage && linkAsks && html`<${LinkBar} stage />`}
+        ${barsOnStage && !linkAsks && raidShown && (raidShown.asks || raidShown.over || raidShown.phase === 'countdown') && html`<${RaidDock} stage species=${battle?.enemy?.species} gen=${gameGen} />`}
+        ${full && !editing && html`<${AttentionCard} attn=${attn} onShow=${showAttn} />`}
+        ${editing && html`<div class="stage-label" aria-hidden="true"><span class="sl-pill"><b>${t('arrange.game', 'Game')}</b><span>${t('arrange.gameHint', 'stays in the middle and keeps running while you arrange')}</span></span></div>`}
       </div>
-      ${full && html`<${Dock} side=${side} folded=${folded} onFold=${setFolded} head=${head} sections=${sections} who=${who} dockRef=${dockRef} wide=${wide} />`}
-      ${partnersShown && html`<${PartnerScreens} link=${link} system=${target.system} pl=${pl} below=${tgBelow} />`}
+      ${full && plan && html`<${Zones} key="zones" kind=${plan.kind} preset=${preset} items=${items} cards=${cards} head=${head} extras=${extras}
+        onBack=${(g) => undock.close(g)} edit=${editing ? arrange : null} plan=${plan} groupCtx=${groupCtx} />`}
+      ${full && plan?.strip && html`<${FoldedStrip} key="strip" side=${plan.strip} sections=${stripSections} who=${who} onUnfold=${() => setFolded(false)}
+        onOpen=${(id) => showAttn({ section: id })} />`}
+      ${partnersShown && !undock.away('partners') && html`<${PartnerScreens} key="pwins" link=${link} system=${target.system} pl=${pl} below=${tgBelow} />`}
+      ${partnersShown && undock.away('partners') && html`<${PartnerRelay} key="relay" link=${link} slots=${others} />`}
       ${giftFor && html`<${GiftDialog} slot=${giftFor} onClose=${() => { setGiftFor(null); focusGame(); }} />`}
+      ${manualFor && me && html`<${EncounterModal} area=${manualFor.area} slot=${me} species=${manualFor.species} onClose=${manualDone} />`}
       ${watchFor && html`<${WatchModal} slot=${watchFor} onClose=${() => { setWatchFor(null); focusGame(); }} />`}
     </div>
     ${inserting && html`<${CartInsert} target=${target} color=${game?.color} sound=${status?.config?.sounds !== false}
@@ -2308,13 +2474,12 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       <span class="mini-open-label"><${Icon} name="play" size=${14} />${t('play.backToGame', 'Back to the game')}</span></button>`}
   </div>`;
 }
-
 /**
  * "Wild X not caught – mark an area as spent?" – a question over the game that never stops it. Offers the open
  * areas; in games without a curated route list also every other place of the game (an area there only exists
  * once someone caught in it) and, as a last resort, a name of your own.
  */
-function MissedPrompt({ missed, here, onDone }) {
+function MissedPrompt({ missed, here, onDone, onCaught, onManual }) {
   const { doc, manifest, me, runData } = useApp();
   const gen = genOfRun(manifest, runData);
   const areas = doc && manifest ? openAreas(doc, manifest, me).filter((a) => a.key !== 'starter') : [];
@@ -2326,17 +2491,32 @@ function MissedPrompt({ missed, here, onDone }) {
   const atHere = hereKey && areas.some((a) => a.key === hereKey) ? hereKey : here && places.some((l) => l.id === here.id) ? `loc:${here.id}` : null;
   const [area, setArea] = useState(atHere || areas[0]?.key || (places[0] ? `loc:${places[0].id}` : own ? 'new' : ''));
   const [name, setName] = useState('');
+  const [looking, setLooking] = useState(false); // "I caught it": souldew is looking in the game
   if (!areas.length && !places.length && !own) return null;
-  const mark = () => {
-    let key = area;
-    if (area.startsWith('loc:')) key = areaForCatch(doc, manifest, gen, +area.slice(4));
-    else if (area === 'new') {
-      key = `custom-${Date.now().toString(36)}`;
-      doc.set(`area:${key}`, { name: name.trim(), order: Date.now() });
+  // the area chosen → [its key, made just now] (a place of the game and a name of your own become an area)
+  const areaKey = () => {
+    if (area.startsWith('loc:')) {
+      const had = !!doc.get(`area:${areaForCatch(doc, manifest, gen, +area.slice(4), { create: false })}`, null);
+      const key = areaForCatch(doc, manifest, gen, +area.slice(4));
+      return [key, !had && !!doc.get(`area:${key}`, null)];
     }
-    markMissed(doc, manifest, key, me, { species: missed.species, by: me, asked: true });
+    if (area !== 'new') return [area, false];
+    const key = `custom-${Date.now().toString(36)}`;
+    doc.set(`area:${key}`, { name: name.trim(), order: Date.now() });
+    return [key, true];
+  };
+  const mark = () => {
+    markMissed(doc, manifest, areaKey()[0], me, { species: missed.species, by: me, asked: true });
     onDone(false);
   };
+  // "I caught it": looked for at once; still not in the game → the manual entry, with this Pokémon filled in
+  const caught = async () => {
+    setLooking(true);
+    if (await onCaught?.()) return; // (found: the question goes)
+    setLooking(false);
+    onManual?.(...areaKey());
+  };
+  const blocked = !area || (area === 'new' && !name.trim());
   return html`<div class="screen-confirm" role="group" data-pad-layer aria-live="polite" aria-label=${t('play.missedAria', 'Missed encounter')}>
     <span>${t('play.missedAsk', 'Wild {species} not caught – mark an area as spent?', { species: speciesName(missed.species) })}</span>
     <select value=${area} aria-label=${t('play.missedArea', 'Area')} onChange=${(e) => setArea(e.target.value)}>
@@ -2346,8 +2526,9 @@ function MissedPrompt({ missed, here, onDone }) {
     </select>
     ${area === 'new' && html`<input type="text" maxLength="40" value=${name} placeholder=${t('play.missedName', 'Name of the area')} aria-label=${t('play.missedName', 'Name of the area')}
       onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter' && name.trim()) mark(); }} />`}
-    <button class="btn small primary" disabled=${!area || (area === 'new' && !name.trim())} onClick=${mark}>${t('play.missedMark', 'Mark as spent')}</button>
-    <button class="btn small ghost" data-pad-back onClick=${() => onDone(true)}>${t('play.missedNo', 'No – doesn’t count')}</button>
+    <button class="btn small primary" disabled=${blocked || looking} onClick=${mark}>${t('play.missedMark', 'Mark as spent')}</button>
+    <button class="btn small" disabled=${blocked || looking} aria-busy=${looking ? 'true' : 'false'} onClick=${caught}>${looking ? t('play.missedLooking', 'Looking in your game…') : t('play.missedCaught', 'I caught it')}</button>
+    <button class="btn small ghost" data-pad-back disabled=${looking} onClick=${() => onDone(true)}>${t('play.missedNo', 'No – doesn’t count')}</button>
   </div>`;
 }
 
@@ -2511,10 +2692,17 @@ export function ExternalFeed() {
     (async () => {
       const { T, addresses } = await liveTables();
       const { regionReader, confirmFaints } = await import('/shared/live/parse.mjs');
-      const entry = findEntry(addresses, liveInfo.game);
+      let entry = findEntry(addresses, { ...liveInfo.game, lang: gameLang(manifest.game?.id) });
       // the emulator runs another game than this run's (another generation): nothing to file
       const runGen = gameById(manifest.game?.id)?.generation;
       if (!entry || (runGen && entry.gen !== runGen)) return;
+      // Game Boy: with the run's ROM at hand, the entry as its own data confirms it (romwram.mjs gbLiveEntry – another
+      // language only with what its code confirms); without it the team's stats are checked against the app's base stats
+      if (entry.gen <= 2 && externalRun.rom) {
+        await loadRomLocations(externalRun.rom);
+        entry = gbLiveEntry(entry, romOwnNow(), addresses).entry;
+        if (!entry) return;
+      }
       if (readState.current.game !== entry.id) readState.current = { game: entry.id };
       // GBA: the ROM's own species table – a hack's other Pokémon; an expanded engine isn't read at all (see the loop above)
       let sp = null;
@@ -2525,7 +2713,7 @@ export function ExternalFeed() {
       }
       // (the ROM's types too: the Gen 3 Pokémon's abilities come with them – romtypes.mjs gbaAbilities)
       const types = entry.gen === 3 && externalRun.rom ? romOwnNow()?.types || null : null;
-      const res = readLiveParty(entry, regionReader(liveInfo.regions), (sp ? T.withSpecies(sp) : T).withRom(types ? { types } : null).withShinyOdds(shinyThreshold(manifest.shiny)), readState.current);
+      const res = readLiveParty(entry, regionReader(liveInfo.regions), (sp ? T.withSpecies(sp) : T).withRom(types ? { types } : entry.gen <= 2 && externalRun.rom ? romOwnNow() : null).withShinyOdds(shinyThreshold(manifest.shiny)), readState.current);
       if (!res?.party) return;
       const party = confirmFaints(res.party, readState.current);
       const shown = reveal.current.see(party, { speed: 1, gen: entry.gen });

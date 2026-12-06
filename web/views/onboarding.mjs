@@ -10,7 +10,8 @@ import { ThemePicker, usePads, FAMILY_NAMES, PAD_POS } from './settings.mjs';
 
 /**
  * Welcome tour, once: language → name → how a SoulLink works (and the solo Nuzlocke) → look & accessibility (and the
- * two things souldew sends by itself – "playing now", the update check – with the privacy policy) → controls → games →
+ * things souldew sends by itself – "playing now" and the update check, with the privacy policy; the opt-in daily usage
+ * statistics are asked once right after the tour, shared/usageask.mjs) → controls → games →
  * how to start (new run / join / just play). It ends where the chosen path begins; the "First steps" checklist
  * (firststeps.mjs) takes over from there.
  */
@@ -46,7 +47,7 @@ export function Onboarding({ onDone }) {
   const save = (patch) => api.post('/api/config', patch).catch(() => {});
 
   const finish = async (path) => {
-    await api.post('/api/config', { onboarded: true, playerName: name.trim(), lang: currentLang(), theme, bootAnimation: anim, sounds, controls, presence, updateCheck });
+    await api.post('/api/config', { onboarded: true, playerName: name.trim(), lang: currentLang(), theme, bootAnimation: anim, sounds, controls, presence, updateCheck }); // (the daily usage count is asked once right after the tour: shared/usageask.mjs)
     await reloadStatus();
     onDone();
     if (path === 'host') navigate('soullink', { new: '' });

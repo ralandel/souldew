@@ -182,7 +182,9 @@ function layoutOf(entry) {
   if (entry.gen >= 6) return CTR[entry.id] && entry.gen === CTR[entry.id].gen ? { kind: 'ctr', ...CTR[entry.id] } : null;
   const id = String(entry.id || '').replace(/~.*$/, ''); // scanned DS relatives: "heartgold_us~IPKD"
   if (entry.gen <= 2) {
-    if (!GB[id]) return null;
+    // a cart of another language or one that isn't the English (parse.mjs findGbEntry: "red_us~de", `confirm`): its bag
+    // isn't known to be where the English game keeps it – nothing is written into it
+    if (!GB[id] || id !== String(entry.id || '') || entry.confirm) return null;
     // a Game Boy hack whose WRAMX bank moved (shared/live/romwram.mjs: the entry carries the shift) keeps its bag there too
     const d = entry.wram && Object.keys(entry.wram.moved || {}).some((a) => /^0xD/i.test(a)) ? entry.wram.delta : 0;
     const L = { kind: 'gb', ...GB[id] };

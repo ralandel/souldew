@@ -125,3 +125,76 @@ test('3.1 at 8 players: the Type lottery route takes p1–p8, partner video stay
   assert.match(sync, /maxVideoWatchers: 3,/);
   assert.match(sync, /\.slice\(0, SCREEN\.maxVideoWatchers\)/);
 });
+
+test('3.3: the update check asks only this build\'s GitHub releases – never souldew\'s counting server', async () => {
+  // upstream's updates.countFeed (the official bot's /update/latest.json) would count every check of this build there
+  assert.equal(pkg.updates.countFeed, undefined);
+  const { feedUrlsFrom } = await import('../shared/update.mjs');
+  for (const start of [true, false]) {
+    const urls = feedUrlsFrom(pkg.updates, { version: pkg.version, platform: 'win32', arch: 'x64', start });
+    assert.deepEqual(urls, ['https://github.com/ralandel/souldew/releases/latest/download/latest.json']);
+  }
+});
+
+test('3.2: no Community hub – no rail entry, no route, no souldew.app legal pages; rule templates stay on this computer', async () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const app = read('web/app.mjs');
+  assert.match(app, /\.\.\.\(EDITION\.accounts \? \[\{ id: 'community',/);
+  assert.match(app, /community: EDITION\.accounts \? CommunityView : LibraryView,/);
+  assert.match(app, /useHubBadge\(EDITION\.accounts && /);
+  assert.match(read('web/views/settings/about.mjs'), /\$\{EDITION\.accounts && html`<div class="row small">\n {10}\$\{\[\['imprint'/);
+  assert.match(read('web/views/templatebar.mjs'), /\$\{EDITION\.accounts && html`<div class="seg" role="tablist"/, 'no "Popular" tab (the account service\'s)');
+  // the server: the hub's routes are refused like the rest of the account; the templates work from a local file
+  const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'sdr-tpl-'));
+  try {
+    const { accountsOff } = await import('../server/lib/accounts/index.mjs');
+    const a = accountsOff({ hubDir: dir });
+    const find = (method, path) => a.routes.find((r) => r.method === method && r.pattern.test(path));
+    for (const [m, p] of [['GET', '/api/account/hub/me'], ['GET', '/api/account/hub/channels'], ['GET', '/api/account/hub/lobbies'], ['POST', '/api/account/hub/report']]) {
+      assert.throws(() => find(m, p).handler(), (e) => e.status === 404 && e.code === 'acctOff', `${m} ${p}`);
+    }
+    assert.equal(typeof a.pinUpload, 'function');
+    assert.equal(typeof a.pinMedia, 'function');
+    const url = (q) => new URL(`http://x/api/account/hub/templates${q}`);
+    const list = (q = '') => find('GET', url(q).pathname).handler({}, null, url(q));
+    assert.deepEqual((await list()).templates, []);
+    await assert.rejects(list('?scope=popular'), (e) => e.status === 401, 'other players\' templates need the account');
+    const body = { name: 'Nuzlocke du groupe', mode: 'soullink', keys: { dupes: true } };
+    const req = { headers: { 'content-length': '' }, async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)); } };
+    const made = await find('POST', '/api/account/hub/templates').handler(req, ['/api/account/hub/templates']);
+    assert.equal(made.template?.local, true);
+    assert.equal((await list()).templates.length, 1);
+    assert.ok(existsSync(join(dir, 'hub-templates.json')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('3.3: no daily usage statistics – no one-time question, no switch, the page is told it is off', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.equal(EDITION.presence, false);
+  assert.match(read('web/app.mjs'), /const usageFree = \(\) => EDITION\.presence && /);
+  const app = read('server/app.mjs');
+  assert.match(app, /usageCount: EDITION\.presence && config\.usageCount === true,/);
+  assert.match(app, /createUsage\(\{[^\n]*allowed: EDITION\.presence && \(/);
+  assert.match(read('web/views/settings/online.mjs'), /\$\{EDITION\.presence && html`<\$\{Item\} id="presence">[\s\S]*<\$\{Item\} id="usage-count">[\s\S]*<\/label><\/\/>`\}/);
+  assert.match(read('web/lib/settingsindex.mjs'), /id: 'usage-count', section: 'online', hidden: !EDITION\.presence/);
+});
+
+test('3.2.2: no "Star souldew on GitHub" – neither the one-time question nor Help\'s button', () => {
+  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  assert.equal(EDITION.starAsk, false);
+  assert.match(read('web/app.mjs'), /return EDITION\.starAsk && !starDone\.current && /);
+  assert.match(read('web/views/guide.mjs'), /\$\{EDITION\.starAsk && html`<button class="btn small ghost" onClick=\$\{openStarPage\}/);
+});
+
+test('3.3 at 8 players: the partner pictures reach the area windows for every slot of 8', async () => {
+  const { SLOTS, cleanRelayMessage } = await import('../web/lib/relaymsg.mjs');
+  const { ALL_SLOTS } = await import('../shared/slots.mjs');
+  assert.deepEqual(SLOTS, ALL_SLOTS);
+  assert.equal(SLOTS.length, EDITION.maxPlayers);
+  assert.deepEqual(cleanRelayMessage({ type: 'view', slot: 'p8', view: { mode: 'image' } })?.slot, 'p8');
+});

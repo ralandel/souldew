@@ -1,11 +1,12 @@
 // The anonymous daily usage ping (server/lib/usage.mjs, docs/PRIVACY.md): once a day, only the documented fields, no
-// install id (a fresh day id each day, memory only), the switch obeyed, only a packaged app, silent offline.
+// install id (a fresh day id each day, memory only), the switch obeyed (an opt-in since 3.2 – off deletes the local
+// record), only a packaged app, silent offline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createUsage, pingFor, isoWeek, localDay, firstUseOf } from '../server/lib/usage.mjs';
+import { createUsage, pingFor, isoWeek, localDay, firstUseOf, forgetUsage } from '../server/lib/usage.mjs';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'souldew-usage-'));
 const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h);
@@ -140,4 +141,23 @@ test('a record from 3.0.1 (no cohort field) stays out of the cohort; a config no
   writeFileSync(cfg, '{"lang":"en"}');
   assert.equal(firstUseOf(cfg, '2026-11-22'), null, 'not onboarded: a new install');
   rmSync(d, { recursive: true });
+});
+
+test('consent withdrawn (§ 25 TDDDG): switching off deletes the record of usage days; switching on again starts afresh', async () => {
+  const s = setup();
+  await s.u.tick();
+  const file = join(s.d, 'usage.json');
+  assert.equal(existsSync(file), true);
+  s.setOn(false);
+  s.setClock(at(2026, 11, 23));
+  assert.equal((await s.u.tick()).reason, 'off');
+  assert.equal(existsSync(file), false, 'off: the dates kept on this computer are gone');
+  assert.equal(s.sent.length, 1, 'and nothing was sent');
+  forgetUsage(file); // nothing there: silent
+  forgetUsage(join(s.d, 'no', 'such', 'usage.json'));
+  s.setOn(true);
+  await s.u.tick();
+  assert.equal(s.sent.length, 2);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).days, ['2026-11-23'], 'a fresh record – the old days are not back');
+  rmSync(s.d, { recursive: true });
 });

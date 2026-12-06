@@ -2,8 +2,9 @@
 // and systems, and whether they come back – for the team's stats page – without any id for the install.
 //
 // Once a day (the first time the app runs that day, then nothing more that day) and only while Settings › Online ›
-// "Count me in" is on (config.presence !== false – the same switch as the playing-now heartbeat), the local server
-// sends the bot one small JSON:
+// "Daily usage statistics" is on – an opt-in (config.usageCount === true; off by default, also for installs from before
+// it had its own switch): the file below is stored on this computer and its days leave it as counts, so it needs consent
+// (§ 25(1) TDDDG). Then the local server sends the bot one small JSON:
 //   POST <the bot>/usage { day_id, v, os, arch, first_week, active7, active28, new }
 //   day_id      16 random bytes, made for this day only, kept in memory only (a retry the same day isn't counted twice)
 //   v           the app version · os mac | win | linux · arch x64 | arm64
@@ -13,12 +14,13 @@
 //   cohort      true when this install was new when souldew started counting it (set up with this ping in place) – only
 //               those make the retention table; an older install's first week is a guess (from its config file)
 // What it needs to know for that stays on this computer, in usage.json next to config.json: the first-use date and the
-// dates (no times) souldew was used in the last 28 days. Nothing is recorded while the switch is off. Offline, or when
+// dates (no times) souldew was used in the last 28 days. Nothing is recorded while the switch is off, and switching it
+// off (or never switching it on) deletes the file (`forgetUsage`). Offline, or when
 // the bot can't be reached: nothing happens (the next hour tries again; no queue, no log line).
 // Only a packaged app sends (a development or test server never reaches the real bot; SOULDEW_LIVE_URL points a test at
 // a mock).
 import { randomBytes } from 'node:crypto';
-import { readFileSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { liveBases, souldewVersion } from './liveruns.mjs';
 import { writeFileAtomic } from './fsutil.mjs';
@@ -110,6 +112,15 @@ export function pingFor(state, { today, version, platform, arch, existing }) {
   return { state: next, body };
 }
 
+/** The switch is off (or was never switched on): what this computer kept for the count goes – no consent, no file. */
+export function forgetUsage(file) {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // can't delete (read-only): nothing is added to it while the switch is off anyway
+  }
+}
+
 /** One per local server. `allowed`: a packaged app (or a test pointing SOULDEW_LIVE_URL at a mock). */
 export function createUsage({ enabled = () => true, allowed = false, file, configPath, fetchImpl = fetch, env = process.env, version = souldewVersion, now = () => new Date(), platform = process.platform, arch = process.arch, timers = globalThis } = {}) {
   let dayId = null; // { day, id } – memory only
@@ -128,7 +139,10 @@ export function createUsage({ enabled = () => true, allowed = false, file, confi
   /** Today's ping, if it's due → { sent, reason }. */
   async function tick() {
     if (!allowed) return { sent: false, reason: 'not-packaged' };
-    if (!enabled()) return { sent: false, reason: 'off' };
+    if (!enabled()) {
+      forgetUsage(file);
+      return { sent: false, reason: 'off' };
+    }
     const today = localDay(now());
     const prev = readState(file);
     const plan = pingFor(prev, { today, version: version(), platform, arch, existing: prev ? null : firstUseOf(configPath, today, onboardedAtStart) });

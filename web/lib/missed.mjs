@@ -20,6 +20,18 @@ export const MISSED_WAIT = 10000;
 export const MISSED_WAIT_3DS = 60000;
 /** How long the play view waits before asking about a battle of a game of generation `gen`. */
 export const missedWait = (gen) => (gen >= 6 ? MISSED_WAIT_3DS : MISSED_WAIT);
+/**
+ * Before a 3DS question is asked, souldew looks for the team again (ticket #98, 3.2.2): X/Y and Omega Ruby/Alpha
+ * Sapphire may keep the party somewhere souldew isn't reading, while the place it reads still holds the team as it was –
+ * the catch never showed, and every first catch of an area was asked about. The play view searches the game's memory for
+ * the party when a wild battle ends and again this long before the question is due …
+ */
+export const RECHECK_LEAD = 15000;
+/** … asks once that search is done and the reads after it are in … */
+export const RECHECK_READS = 2000;
+/** … and never waits for it longer than this past the question's time (a search that can't run: no place sign). */
+export const RECHECK_HOLD = 30000;
+
 /** At most this many questions wait at once (the oldest go – the first encounter of an area is the oldest one). */
 const MAX_QUEUE = 6;
 
@@ -82,7 +94,9 @@ export class MissedTracker {
       if (!this.cur) this.cur = this.resumed(battle.enemy, now);
       if (!this.cur) {
         const before = this.last && now - this.last.at <= BEFORE_BATTLE ? this.last.here : null;
-        this.cur = { from: now, foe: null, here: null, before, mixed: false, wild: 0, trainer: 0 };
+        // (`noBalls`: the battle began without a ball to throw – the player's very first wild battles, Birch's rescue,
+        // a catching tutorial: it can't end in a catch, so it is never asked about; #78)
+        this.cur = { from: now, foe: null, here: null, before, mixed: false, wild: 0, trainer: 0, noBalls: battle.balls === 'none' };
       }
       this.cur[battle.kind === 'wild' ? 'wild' : 'trainer']++;
       this.cur.foe = battle.enemy;
@@ -104,7 +118,7 @@ export class MissedTracker {
     const at = c.mixed ? null : c.here || c.before;
     this.ended = { cur: c, end: now };
     const foe = c.foes ? [...c.foes.values()].reduce((a, x) => (x.n > a.n ? x : a)).enemy : c.foe;
-    const r = wildBattle(c) && !unsure ? { id: ++this.n, foe, from: c.from, end: now, until: null, here: at, ...(!at && this.placed ? { placeLost: true } : {}), asked: false } : null;
+    const r = wildBattle(c) && !unsure && !c.noBalls ? { id: ++this.n, foe, from: c.from, end: now, until: null, here: at, ...(!at && this.placed ? { placeLost: true } : {}), asked: false } : null;
     if (r) this.records.push(r);
     this.ended.record = r;
     this.prune();
@@ -153,11 +167,39 @@ export class MissedTracker {
   }
 
   /**
-   * The ended wild battles whose wait is over at `now`, oldest first – each handed out once (the caller decides whether
-   * to ask). The records stay live: caughtAt(r) still sees a catch that shows up later.
+   * When the team should be looked for again (RECHECK_LEAD before a question is due): the latest such moment at or
+   * before `now` of a battle still waiting – not asked, nothing caught – or 0. A search that started at or after it is
+   * the one the question waits for (recheckReady).
    */
-  due(now) {
-    const out = this.records.filter((r) => !r.asked && now - r.end >= this.wait);
+  recheckFrom(now) {
+    let from = 0;
+    for (const r of this.records) {
+      const f = r.end + this.wait - RECHECK_LEAD;
+      if (!r.asked && f <= now && f > from && !this.caughtAt(r)) from = f;
+    }
+    return from;
+  }
+
+  /**
+   * May battle `r` be asked about at `now`? `check` – the play view's search for the team: { can (this game's party
+   * can be searched for), start (when the last search began), done (when it ended) }. Yes when nothing can be searched,
+   * when a search that began after the battle's re-check moment is over and RECHECK_READS have passed since, or once
+   * RECHECK_HOLD has passed beyond the question's time.
+   */
+  recheckReady(r, now, check = null) {
+    if (!check?.can) return true;
+    const from = r.end + this.wait - RECHECK_LEAD;
+    if ((check.start || 0) >= from && (check.done || 0) >= check.start && now - check.done >= RECHECK_READS) return true;
+    return now - r.end >= this.wait + RECHECK_HOLD;
+  }
+
+  /**
+   * The ended wild battles whose wait is over at `now`, oldest first – each handed out once (the caller decides whether
+   * to ask). The records stay live: caughtAt(r) still sees a catch that shows up later. `check`: the search for the
+   * team a 3DS question waits for (recheckReady) – a battle not ready yet stays for a later call.
+   */
+  due(now, check = null) {
+    const out = this.records.filter((r) => !r.asked && now - r.end >= this.wait && this.recheckReady(r, now, check));
     for (const r of out) r.asked = true;
     this.prune();
     return out;

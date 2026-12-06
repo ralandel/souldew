@@ -25,6 +25,8 @@ import { shinySupport, isOriginalRom } from './lib/shiny.mjs';
 import { packFormatState, packMinVersion } from '../shared/runpack.mjs';
 import { okLibraryId } from '../shared/playtogether.mjs';
 import { isHostKey, unsigned } from '../shared/hostrules.mjs';
+import { cleanStarAsk } from '../shared/starask.mjs';
+import { cleanUsageAsk } from '../shared/usageask.mjs';
 import { clockMinutes } from '../shared/clock.mjs';
 import { signRules, signDraw, isHostComputer } from './lib/hostkey.mjs';
 import { isDrawKey } from '../shared/modes.mjs';
@@ -43,6 +45,7 @@ import { pickRenderer, validRenderer, gpuKey, remember, validScale, scaleFor } f
 import { NativeSessions, nativeTools, NATIVE_CORES, linkTool, MAX_SAVE, MAX_STATE, GB_LOOKS, gbModel, nativeCoreId, ENGINE_SYSTEMS, hardCapSeatPatch } from './lib/native.mjs';
 import { LINK_SYSTEMS, MAX_LINK_SEATS, sameLinkSystem, linkUnavailable } from '../shared/link.mjs';
 import { cleanFavourites } from '../shared/favourites.mjs';
+import { cleanPlayLayouts } from '../shared/playlayouts.mjs';
 import { cleanHandheld, cleanLaunchLook, cleanLaunchPace, cleanClearTint } from '../shared/handheld.mjs';
 import { ownSeat, resolveSeat, pickSeat, extractTarget, partnerBuildRequest, cleanSeatBase, seatRomFor, offHostBase } from './lib/linkroms.mjs';
 import { linkIceServers } from './lib/linkice.mjs';
@@ -79,7 +82,7 @@ import { createPlusPack, plusRoutes } from './lib/pluspack.mjs';
 import { createPlusPreviews, servePreview } from './lib/pluspreviews.mjs';
 import { presence as presenceCounter } from './lib/presence.mjs';
 import { discordActivity } from './lib/discordactivity.mjs';
-import { createUsage } from './lib/usage.mjs';
+import { createUsage, forgetUsage } from './lib/usage.mjs';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -597,10 +600,14 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
   // this server never touches the Discord app of the computer it runs on. souldew Renaissance: it shows the official
   // souldew Discord application ("Playing souldew", a "Get souldew" button) – EDITION.discordActivity false: never touched.
   const discordRpc = discordActivity({ enabled: () => loadConfig().discordActivity !== false, allowed: EDITION.discordActivity && discord === true, env });
-  // the anonymous daily usage ping (server/lib/usage.mjs) – same switch; only a packaged app (or a test's mock bot) sends.
+  // the anonymous daily usage ping (server/lib/usage.mjs) – its own opt-in switch (config.usageCount, § 25 TDDDG: off
+  // unless switched on, also for installs from before); only a packaged app (or a test's mock bot) sends. Off: the local
+  // record of usage days is deleted, at start and the moment it is switched off.
   // souldew Renaissance: EDITION.presence false → no timer, nothing sent, no usage.json
-  const usagePing = createUsage({ enabled: () => loadConfig().presence !== false, allowed: EDITION.presence && (packaged || !!env.SOULDEW_LIVE_URL), env,
-    file: join(dirname(CONFIG_PATH), 'usage.json'), configPath: CONFIG_PATH });
+  const USAGE_FILE = join(dirname(CONFIG_PATH), 'usage.json');
+  const usagePing = createUsage({ enabled: () => loadConfig().usageCount === true, allowed: EDITION.presence && (packaged || !!env.SOULDEW_LIVE_URL), env,
+    file: USAGE_FILE, configPath: CONFIG_PATH });
+  if (loadConfig().usageCount !== true) forgetUsage(USAGE_FILE);
   usagePing.start();
   const live = new LiveBridge(emit);
   // 3DS in souldew's own player (server/lib/ctr.mjs): one game at a time
@@ -1140,6 +1147,8 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         gpuFallback: fallbackNotice(config.gpuFallback),
         nag: config.nag || null,
         nagOff: config.nagOff === true,
+        // the one-time "Star souldew on GitHub" question (shared/starask.mjs): days souldew was opened on, asked yet
+        starAsk: cleanStarAsk(config.starAsk),
         padNav: config.padNav !== false,
         ctrRenderer: validRenderer(config.ctrRenderer),
         ctrScale: validScale(config.ctrScale),
@@ -1151,7 +1160,14 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         launchClear: cleanClearTint(config.launchClear),
         handheld: cleanHandheld(config.handheld),
         favourites: cleanFavourites(config.favourites),
+        // the play view's card layouts per screen arrangement (shared/playlayouts.mjs, web/views/playzones.mjs)
+        playLayouts: cleanPlayLayouts(config.playLayouts),
         presence: EDITION.presence && config.presence !== false,
+        // Settings › Online › "Daily usage statistics" (server/lib/usage.mjs): an opt-in – off unless switched on
+        // (souldew Renaissance: never without EDITION.presence)
+        usageCount: EDITION.presence && config.usageCount === true,
+        // the one-time "Help us count souldew players?" question (shared/usageask.mjs): answered yet, closed how often
+        usageAsk: cleanUsageAsk(config.usageAsk),
         // Settings › Online › Discord: "Show what I'm playing on Discord" and its "Show the area" (both on unless switched off;
         // souldew Renaissance: never without EDITION.discordActivity – the page then sends nothing)
         discordActivity: EDITION.discordActivity && config.discordActivity !== false,
@@ -1174,7 +1190,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     const allowed = {};
     // No path-like keys here: emulatorPaths decides which program /launch runs, libraryFolders which folders are
     // scanned (set via /api/library/folders). Neither may be writable by a plain config POST.
-    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff']) {
+    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'starAsk', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'usageCount', 'usageAsk', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff', 'playLayouts']) {
       if (k in body) allowed[k] = body[k];
     }
     // Discord Rich Presence (server/lib/discordactivity.mjs): on unless switched off
@@ -1195,6 +1211,12 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     if ('ctrFfHintOff' in allowed) allowed.ctrFfHintOff = allowed.ctrFfHintOff === true;
     // the joke license window (web/lib/nag.mjs): launch count + when it last showed, and its off switch
     if ('nagOff' in allowed) allowed.nagOff = allowed.nagOff === true;
+    // the "Star souldew on GitHub" question (shared/starask.mjs): its day count, and once asked it stays asked
+    if ('starAsk' in allowed) {
+      const was = cleanStarAsk(loadConfig().starAsk);
+      allowed.starAsk = cleanStarAsk(allowed.starAsk);
+      if (was.done) allowed.starAsk.done = true;
+    }
     if ('wholePixels' in allowed) allowed.wholePixels = allowed.wholePixels === true;
     // souldew+ look (web/lib/cosmetics): an id from the catalog – whether the account owns it is the page's business
     // (the pack is only there when it does); the config just must not hold anything but an id
@@ -1209,6 +1231,9 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     if ('handheld' in allowed) allowed.handheld = cleanHandheld(allowed.handheld);
     // the starred cosmetics (shared/favourites.mjs): ids per kind only – what they are is the catalog's business
     if ('favourites' in allowed) allowed.favourites = cleanFavourites(allowed.favourites);
+    // the play view's layouts (shared/playlayouts.mjs): known cards, zones and arrangements only, widths clamped, at most
+    // 12 named ones – anything else in it is dropped
+    if ('playLayouts' in allowed) allowed.playLayouts = cleanPlayLayouts(allowed.playLayouts);
     if ('nag' in allowed) {
       const n = allowed.nag;
       if (!n || typeof n !== 'object' || Array.isArray(n)) delete allowed.nag;
@@ -1229,6 +1254,16 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     if ('gbLook' in allowed && !GB_LOOKS.includes(allowed.gbLook)) delete allowed.gbLook; // Game Boy games: original / GBC colours
     if ('padNav' in allowed) allowed.padNav = allowed.padNav !== false; // controller navigation (web/lib/padnav.mjs): on unless switched off
     if ('presence' in allowed) allowed.presence = allowed.presence !== false; // the anonymous "playing now" count: on unless switched off
+    if ('usageCount' in allowed) allowed.usageCount = allowed.usageCount === true; // the daily usage count: off unless switched on (opt-in)
+    // its one-time question (shared/usageask.mjs): an answer stays an answer; flipping the switch (Settings) is an answer too
+    if ('usageAsk' in allowed || 'usageCount' in allowed) {
+      const was = cleanUsageAsk(loadConfig().usageAsk);
+      const next = 'usageAsk' in allowed ? cleanUsageAsk(allowed.usageAsk) : was;
+      if (was.answer && !next.answer) next.answer = was.answer;
+      if ('usageCount' in allowed) next.answer = allowed.usageCount ? 'yes' : 'no';
+      next.dismissed = Math.max(next.dismissed, was.dismissed);
+      allowed.usageAsk = next;
+    }
     if ('updateCheck' in allowed) allowed.updateCheck = allowed.updateCheck !== false; // the automatic update check: on unless switched off
     // the graphics backend electron/main.mjs applies at the next start; the fallback notice can only be dismissed
     if ('gpuBackend' in allowed) {
@@ -1250,6 +1285,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     }
     const saved = saveConfig(allowed);
     if (allowed.presence === false) playingNow.stop().catch(() => {}); // switched off: the bot forgets this game right away
+    if (allowed.usageCount === false) forgetUsage(USAGE_FILE); // switched off: the record of usage days on this computer goes
     if (allowed.discordActivity === false) discordRpc.clear(); // switched off: Discord stops showing it right away
     if ('lastRun' in allowed) followCheck(); // another run opened in the app: the overlays that follow it switch
     return saved;
@@ -2457,6 +2493,9 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         // (awaited: a rejection must reach the catch below – an un-awaited one is an unhandled rejection, which leaves the
         // request without an answer in the app and ends the server of the browser build)
         if (path === '/api/account/avatar') return await accounts.avatar(req, res, url);
+        // the pinboard's pictures: raw bytes both ways (server/lib/accounts/index.mjs pinUpload / pinMedia)
+        if (path === '/api/account/hub/pinboard/media') return await accounts.pinUpload(req, res);
+        if (path.startsWith('/api/account/hub/media/')) return await accounts.pinMedia(req, res, url);
         if (path === '/api/plus/previews/file' && req.method === 'GET') return await servePreview(plusPreviews, res, url);
         if (path === '/api/library/patched' && req.method === 'GET') {
           const r = preparePatchedRom(url.searchParams.get('romId'), url.searchParams.get('patchId'), () => {}, loadConfig());

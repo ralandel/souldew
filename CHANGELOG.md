@@ -2,6 +2,168 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
+## 3.3.0-r.1
+
+**souldew Renaissance passe en 3.3.0** – avec 3.2.0, 3.2.1 et 3.2.2 au passage (tous les détails, en anglais, dans
+les sections 3.3.0 à 3.2.0 juste en dessous). Pour voir le Monde partagé en Diamant/Perle/Platine, les joueurs
+concernés doivent tous avoir cette version.
+
+- **Le jeu au milieu** : la grande vue de jeu met le jeu pile au centre, à gauche le lieu, les règles et l'aide au
+  combat, à droite qui joue, les groupes liés et les écrans des partenaires. DS et 3DS côte à côte : le jeu en haut sur
+  toute la largeur, les cartes en dessous.
+- **Disposition à ta façon** : « Disposer » permet de déplacer les cartes entre gauche, droite et bas, de les masquer et
+  d'élargir les colonnes. Une disposition par type d'écran (DS empilée, DS côte à côte, GBA, Game Boy, 3DS), et tu peux
+  en enregistrer avec un nom.
+- **Second écran** : tout sauf le jeu dans une fenêtre compagnon, ou une seule zone (partenaires, aide au combat,
+  groupes liés, lieu et règles) dans sa propre fenêtre. Chaque fenêtre se souvient de sa place. Dans souldew
+  Renaissance, les écrans de tous les partenaires y passent (jusqu'à 8 joueurs) – pas encore essayé à plus de 4.
+- **Monde partagé en Diamant et Perle** : les joueurs de Diamant, Perle et Platine se voient marcher dans leur jeu
+  quand ils sont sur la même carte (versions US). Quand le Monde partagé ne peut pas marcher, l'interrupteur reste
+  visible et dit pourquoi (autre langue, ROM hack, 3DS ou Gen 5, partenaire hors ligne…). Pas encore essayé à plus de
+  4 joueurs.
+- **Modèles de règles** : « Enregistrer comme modèle » et « Charger un modèle » dans l'étape Règles de l'assistant
+  (et sur l'onglet Règles d'une run). Dans souldew Renaissance, les modèles restent sur ton ordinateur.
+- **Lectures plus sûres** : chaque lecture du jeu se vérifie elle-même (statistiques recalculées sur Game Boy, somme de
+  contrôle à partir de la Gen 3, lieu qui doit exister dans la ROM). Si ça échoue, rien n'est compté et la vue de jeu
+  dit « Pas sûr – saisis-le à la main ». La bibliothèque dit pour chaque jeu ce qui a été vérifié dans ce jeu précis.
+- **Jeux Game Boy dans d'autres langues** reconnus correctement (un Rouge allemand n'est plus lu avec les adresses
+  anglaises sans vérification).
+- **X/Y et Rubis Oméga/Saphir Alpha** : les captures sont de nouveau comptées. **« Je l'ai capturé »** sur la question
+  « pas capturé ? » (tous les jeux), et plus de question pour un combat sans aucune Poké Ball dans le sac.
+- **Run & Bun et Unbound** : les formes d'Alola s'affichent comme telles.
+- **Soleil/Lune et Ultra-Soleil/Ultra-Lune** (mise à jour 1.2) : l'équipe est cherchée ailleurs si besoin. Pas encore
+  essayé dans un vrai jeu.
+- **Sauvegardes d'état** : si le lecteur rapide n'a pas démarré (antivirus), le message explique quoi faire.
+- **Absent de souldew Renaissance** : le hub Communauté (il demande un compte souldew), la question « Peut-on te
+  compter ? » et les statistiques d'usage quotidiennes, la vérification des mises à jour via api.souldew.app (les mises
+  à jour viennent toujours des releases GitHub de souldew Renaissance), et la question « Mettre une étoile sur
+  GitHub ? ».
+- **Ce qui ne change pas** : jusqu'à 8 joueurs, le serveur de souldew Renaissance, les ROM hacks 3DS, Windows uniquement.
+
+## 3.3.0
+
+- **The game in the middle again.** The big play view puts the game exactly in the middle: left the place with every
+  player's catch status, the level cap & rules and the battle helper; right who is playing, the linked pairs and your
+  partners' streams. DS and 3DS side by side (and other wide pictures): the game on top over the whole width, the cards
+  under it – left ones left, right ones right. Narrow windows fall back to that by themselves.
+- **Arrange it your way.** "Arrange" lets you drag the cards between left, right and bottom, hide them, and drag the
+  column edges (keyboard works too). souldew keeps one layout per screen arrangement (DS stacked, DS side by side, GBA,
+  Game Boy, 3DS) and switches with the screens; save named layouts of your own. The game never reloads while you do.
+- **Second monitor.** Send everything but the game to a companion window laid out for its screen, or single areas
+  (partners, battle helper, linked pairs, place & rules) to windows of their own. Each window remembers where it was.
+  Partner streams go over without re-encoding, so three partners in a window cost almost nothing extra.
+- **Shared World in Diamond and Pearl.** Players of Diamond, Pearl and Platinum see each other walking in their game when
+  they're on the same map (US versions). Before souldew draws anyone it checks that what it reads agrees with itself –
+  if it can't confirm where you stand, it draws nobody rather than someone in the wrong place.
+- **The Shared World switch is never just gone.** In a SoulLink or Play together run with partners it stays visible and,
+  when it can't work, says why: another language, a ROM hack, a 3DS or Gen 5 game, the browser player, a trade or battle
+  running, a partner offline or playing a game with other maps. Cheats say why they're missing too.
+- **Save states after the fast player didn't start** (ticket #64): when an antivirus kept the fast player from starting
+  and the game ran in the browser emulator, every save state only said "another emulator core". Now it says what
+  happened, where to switch the fast player back on, and that the in-game save is fine – start the game and pick Continue.
+- Library: a link inside a library folder that points somewhere else is refused when a game is opened, as it already was
+  on import (#87, thanks Never-lab).
+- **One question: may souldew count you?** Since 3.2.0 the anonymous daily usage statistics are off unless you switch
+  them on – and almost nobody found the switch. souldew now asks once, after the welcome tour or after this update:
+  "Yes, count me in" or "No thanks". Closing the question is no answer: the statistics stay off and souldew asks at
+  most once more, a week later. Settings › Online keeps the switch. What is sent is unchanged (no name, no games, no IP).
+- **Update checks go through api.souldew.app first.** The app fetches the same signed update file from souldew's own
+  address and only falls back to GitHub when that doesn't answer or doesn't verify – an update never depends on it. The
+  checks are counted as daily totals only (version, system, processor, whether it was the check at start) – no IP, no
+  id. The privacy policy describes both.
+
+- **"Checked in this game" or "Recognised, not checked yet".** The library now says per game which of the things souldew
+  reads were seen working in that very game (the test matrix in docs/TESTED_GAMES.md) and which it recognises but
+  nobody has seen it read there yet. No new badges – two short lines.
+- **Never wrong, only unsure.** Every reading checks itself while you play: Game Boy teams get every stat recalculated
+  from base stats, DVs and stat experience, from Gen 3 on every Pokémon passes its checksum, the place must be one of the
+  ROM's own maps. When the checks keep failing, nothing is counted and the play view says "Not sure – please enter it by
+  hand" (the reason goes into the diagnostics). It costs a few microseconds per read.
+- **Game Boy games in other languages are no longer read with the English addresses unchecked.** A German Red is "POKEMON
+  RED" like the English one; souldew now tells them apart by the cart's region, checksum and the catalog, reads another
+  language only with the addresses its own code confirms (no cheats there) and never reads a Japanese cart with an
+  English table.
+- **Sun/Moon and Ultra Sun/Ultra Moon: the team is searched for when it isn't where version 1.0 keeps it** (update 1.2),
+  as X/Y and Omega Ruby/Alpha Sapphire already were. Not tried in a real game yet – built and tested from the game's
+  data format.
+- German Ruby/Sapphire: badges and level caps are read. Korean Black/White and Black 2/White 2 get their curated level
+  caps.
+
+## 3.2.2
+
+- **X/Y and Omega Ruby/Alpha Sapphire: catches are counted again** (ticket #98, thanks to players on Discord). For some
+  players the first catch of every new area wasn't counted, and a minute later souldew asked "not caught – mark an area
+  as spent?". souldew was reading a copy of your team that the game had stopped updating, and only looked for the real
+  one when it found no team at all. Now it looks for your team again whenever a wild battle ends and before it asks,
+  and as soon as it finds the team with your catch in it, it reads it there.
+- **"I caught it" on the "not caught?" question** (all games). souldew looks at your team again right away; if the catch
+  is there it counts as usual, if not, the board's "Caught" entry opens for that area with the Pokémon filled in – the
+  same rules and the same sync with your partners as entering it on the board.
+- **No "not caught?" for a battle you couldn't catch in.** A wild battle that starts without a single Poké Ball in your
+  bag – Birch's rescue on Route 101 in Omega Ruby/Alpha Sapphire and Ruby/Sapphire/Emerald, the very first fights – is
+  never asked about. If you throw your last ball in a battle, that battle can still be missed as before. Thanks to
+  @QuantumBoy-729 for the idea and the 3DS diagnostics (#78).
+- **Run & Bun and Unbound: Alolan forms are shown as Alolan.** These hacks store each Alolan form as a Pokémon of its own
+  with the same name, so an Alolan Sandshrew showed up as a Kanto one. souldew now tells them apart by their types
+  (all 18 Alolan forms in Run & Bun 1.07 and Unbound 2.1.1); the rules still count them as their species. Megas,
+  Galarian forms and the unmodified games are unchanged.
+- **Enjoying souldew?** Once, after you've played on a few different days, souldew asks whether you'd like to star it
+  on GitHub – a star helps other players find it. Whatever you answer, it never asks again. Help › "Star souldew on
+  GitHub" is there any time.
+
+## 3.2.1
+
+- **Community › Home:** the weekly challenge looks as designed in mid-size windows too – the card sits on the
+  pixel scene and Start, the field and the top 3 stay in one row (before, most laptop windows got the stacked layout).
+- **Channels:** the Discord channels are no longer mirrored into the app – the Channels tab and its tile are gone.
+  Lobbies, the weekly challenge, templates, the feed and profiles stay; the souldew Discord is where the chat is.
+
+### Windows code signing
+
+- We're still waiting for the final issue of our Windows code-signing certificate. Until it arrives, Windows
+  SmartScreen may show "Windows protected your PC" for the installer – choose "More info" › "Run anyway". The
+  update itself is the same file as on GitHub; a signed build follows as soon as the certificate is issued.
+
+## 3.2.0
+
+- **Community hub.** A new Community entry in the side rail (a souldew account is needed; you tell your age band and
+  accept the community rules once – under 13 it stays closed, 13–15 nothing of yours can be public):
+  - **Home:** the weekly challenge with its pixel scene, the field and the top 3, a "Right now" ticker of the
+    community (finished runs, wipes, badges, deaths of note and what a challenge mode set off – the roulette's pick
+    died, the bomb went off, Random link took a Pokémon, a boss ended a run), Live now, the departures board of lobbies,
+    channel previews and the template of the week.
+  - **Channels:** #general, #help, #runs-showcase and #lfg of the souldew Discord, in the app – the same messages and
+    the same mod team; writing needs a linked Discord account.
+  - **Find players:** lobbies with seats, languages, time zone, schedule and rules, a quick search in five languages,
+    the host's reliability, mirrored to Discord #lfg; joining fills in the run assistant.
+  - **Rule templates:** save a run's rules (challenge modes included) under a name – on this computer when signed
+    out, synced when signed in, private, for friends or for everyone – and load one as the assistant's first step or
+    for a lobby; a lobby says when its rules changed from the template.
+  - **Feed and live watching:** your friends' finished runs and badges; watch a friend's run live (Settings ›
+    Account › Community: nobody, friends, or everyone from 16).
+  - **Profile:** a run chronicle (All / SoulLink / Nuzlocke) with records, comments, and a pinboard of up to six
+    blocks – text, ASCII art, a picture or a GIF – edited right on the profile; Report, Mute and Block on someone
+    else's.
+  Everything is off until you switch it on. Moderation: a word filter for everything, an automatic check of messages,
+  comments, lobby and template texts that only holds them back, reports, and in the hub the moderators decide; a ban or
+  timeout on the souldew Discord server pauses your posting in the hub too, with its own note in the channels. What
+  is stored and why:
+  [privacy policy, section 3.9](https://souldew.app/privacy.html#hub) and the
+  [hub rules](https://souldew.app/hub-rules.html).
+  Safety for younger players: before a 13- to 15-year-old joins a lobby, a short note says what to keep in mind
+  (strangers, no personal info or contacts, Report) – their own lobbies aren't posted on Discord; after "Under 13" the
+  age question stays closed on this computer for 24 hours; the report dialog names free help (Nummer gegen Kummer
+  116 111, JUUUPORT, jugendschutz.net, Internet-Beschwerdestelle).
+- **Daily usage statistics: only if you switch them on.** The anonymous once-a-day count (3.0.1) now has its own
+  switch in Settings › Online and the welcome tour, and is off by default – also if you used souldew before. Off
+  deletes the small list of dates it keeps on your computer. "Count me in 'playing now'" is unchanged.
+
+### Windows code signing
+
+- We're still waiting for the final issue of our Windows code-signing certificate. Until it arrives, Windows
+  SmartScreen may show "Windows protected your PC" for the installer – choose "More info" › "Run anyway". The
+  update itself is the same file as on GitHub; a signed build follows as soon as the certificate is issued.
+
 ## 3.1.0-r.1
 
 **souldew Renaissance passe en 3.1.0** (tous les détails, en anglais, dans la section 3.1.0 juste en dessous).

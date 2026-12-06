@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { decryptPK6, encryptPK6, pk6Mon, slotBytes, partyFromRegion, readGen67, readGen67Battle, runningVersion, SLOT_STRIDE, STATS_OFFSET, BOX_SIZE, PARTY_BYTES, partyObjectAt, scanPartyObjects, ctrPartyPlan, locateCtrParty, PARTY_LEAD, orderedSlots, regions67, probeGen67 } from '../shared/live/gen67.mjs';
+import { decryptPK6, encryptPK6, pk6Mon, pk6Why, slotBytes, partyFromRegion, readGen67, readGen67Battle, runningVersion, SLOT_STRIDE, STATS_OFFSET, BOX_SIZE, PARTY_BYTES, partyObjectAt, scanPartyObjects, ctrPartyPlan, locateCtrParty, PARTY_LEAD, orderedSlots, regions67, probeGen67, scanHeadedParties, headedPartyAt } from '../shared/live/gen67.mjs';
 import { findEntry, regionsFor, readLiveParty, regionReader, readLiveBattle } from '../shared/live/parse.mjs';
 import { areaLabel } from '../shared/overlay.mjs';
 
@@ -634,7 +634,11 @@ test('the party object: slots + capacity 6 + the count – found in a window of 
   assert.ok(first.some((a) => a <= 0x08cf727c && a + 0x10000 >= 0x08cf727c + PARTY_BYTES + 8), 'the 1.0 address in the first round');
   const all = plan.flat().map((w) => w.addr);
   assert.ok(all.some((a) => a <= 0x08000000) && all.some((a) => a + 0x10000 >= 0x09000000));
-  assert.deepEqual(ctrPartyPlan(addresses.games.find((g) => g.id === 'sm')), [], 'Gen 7: not checked in a game – no search');
+  // Gen 7 (3.2.3): its heap around the known parties – not checked in a real game, see the Gen 7 test below
+  const smPlan = ctrPartyPlan(addresses.games.find((g) => g.id === 'sm')).flat().map((w) => w.addr);
+  assert.ok(smPlan.some((a) => a <= 0x34195e10 && a + 0x10000 >= 0x34195e10 + PARTY_BYTES) && smPlan.some((a) => a <= 0x33f7fa44 && a + 0x10000 >= 0x33f7fa44 + PARTY_BYTES));
+  assert.ok(smPlan.every((a) => a >= 0x33000000 && a < 0x35000000));
+  assert.deepEqual(ctrPartyPlan({ gen: 5 }), []);
 });
 
 /** A 3DS player's memory for locateCtrParty: `objs` { addr: bytes } in an otherwise empty heap. */
@@ -708,8 +712,115 @@ test('locateCtrParty: the one party object in the heap is found and read next to
   r = await locateCtrParty(xy, heap({ 0x08d00000: partyObject([foe]) }), s2, { team: [pk6Mon(encryptPK6(toffee), 6)] });
   assert.equal(r.found, null);
   assert.equal(s2.g67Extra, undefined);
-  // Gen 7 isn't searched (not checked in a game)
-  assert.equal(await locateCtrParty(addresses.games.find((g) => g.id === 'sm'), mem, {}), null);
+  // (Gen 5 has no such search)
+  assert.equal(await locateCtrParty({ gen: 5 }, mem, {}), null);
+});
+
+// ---- Gen 7: the party found by its party object's pointers (3.2.3) -----------------------------------------------------
+// NOT CHECKED IN A REAL GAME: memory images built from the struct format (the party object as Sun 1.0 and Ultra Moon 1.0
+// keep it – gameParty –, PK7 with Gen 6's checksum). Sun/Moon and Ultra Sun/Ultra Moon 1.2 keep the party elsewhere than
+// 1.0 – there is no address of theirs in addresses.json, the search finds it.
+test('Gen 7 (synthetic memory): the party object is found by its pointers where no address knows it – an update\'s party', async () => {
+  const sm = addresses.games.find((g) => g.id === 'sm');
+  const rowlet = mon({ ec: 41, pid: 41, species: 722, nick: 'Rowlet', level: 5, hp: 22, maxHp: 22 });
+  const pikipek = mon({ ec: 42, pid: 42, species: 731, nick: 'Pikipek', level: 3, hp: 12, maxHp: 12 });
+  // "1.2": the party 0x1234 bytes further on than 1.0's (a made-up distance), the order changed in the menu
+  const at = 0x34195e10 + 0x1234;
+  const obj = gameParty(at, [rowlet, pikipek], { order: [1, 0, 2, 3, 4, 5] });
+  // a window of memory: found by the pointers, in the game's order
+  const win = new Uint8Array(0x10000);
+  const base = at - PARTY_LEAD - 0x3000;
+  win.set(obj, 0x3000);
+  const hits = scanHeadedParties(base, win, 7);
+  assert.deepEqual(hits.map((h) => h.addr), [at]);
+  assert.deepEqual(hits[0].party.map((m) => m.nickname), ['Pikipek', 'Rowlet']);
+  assert.equal(headedPartyAt(base, win, 0x3000, 7).length, 2);
+  // not a party: the pointers off by one slot's worth, a count past the Pokémon, the slots alone, noise
+  const off = obj.slice();
+  w32(off, 0, at - 0x40 + 7 * SLOT_STRIDE);
+  assert.equal(headedPartyAt(at - PARTY_LEAD, off, 0, 7), null);
+  const more = obj.slice();
+  more[0x18] = 3;
+  assert.equal(headedPartyAt(at - PARTY_LEAD, more, 0, 7), null, 'the count must be the Pokémon read');
+  const bare = new Uint8Array(0x10000);
+  bare.set(ramParty([rowlet, pikipek]), 0x2000);
+  assert.deepEqual(scanHeadedParties(0x34000000, bare, 7), []);
+  const noise = new Uint8Array(0x10000).map((_, i) => (i * 2654435761) >>> 24);
+  assert.deepEqual(scanHeadedParties(0x34000000, noise, 7), []);
+  // the search: the 1.0 address holds nothing (the update moved it) – the found party is read from then on, in order
+  const mem = heap({ [at - PARTY_LEAD]: obj });
+  const state = {};
+  assert.equal(readGen67(sm, mem.read.bind(mem), state), null, 'nothing at the 1.0 address');
+  const r = await locateCtrParty(sm, mem, state, { team: null });
+  assert.equal(r.found, `0x${at.toString(16).toUpperCase()}`);
+  assert.deepEqual(state.g67Extra, [{ addr: r.found, version: null, found: true }]);
+  assert.deepEqual(mem.keys.party, [{ addr: at - PARTY_LEAD, len: PARTY_LEAD + PARTY_BYTES, name: 'party' }], 'watched with its party object in front');
+  const got = readGen67(sm, mem.read.bind(mem), state);
+  assert.deepEqual(got.party.map((m) => m.nickname), ['Pikipek', 'Rowlet']);
+  // Gen 6's form (slots, then u32 6 and the count) is taken in Gen 7 too
+  const tail = partyObject([rowlet]);
+  const s2 = {};
+  const r2 = await locateCtrParty(sm, heap({ 0x33f90000: tail }), s2, { team: null });
+  assert.equal(r2.found, '0x33F90000');
+  // another trainer's party (a battle's) isn't the player's
+  const foe = mon({ ec: 99, pid: 99, species: 734, nick: 'Yungoos', level: 3, tid: 7, sid: 8 });
+  const s3 = {};
+  const r3 = await locateCtrParty(sm, heap({ [at - PARTY_LEAD]: gameParty(at, [foe]) }), s3, { team: [pk6Mon(encryptPK6(rowlet), 7)] });
+  assert.equal(r3.found, null);
+  assert.equal(s3.g67Extra, undefined);
+});
+
+test('ticket #98: a party object the search finds with the catch in it already is read at once – no second change needed', async () => {
+  const xy = addresses.games.find((g) => g.id === 'xy');
+  const chespin = mon({ ec: 31, pid: 31, species: 650, nick: 'Chespin', level: 12 });
+  const fletch = mon({ ec: 32, pid: 32, species: 661, nick: 'Fletchling', level: 9 });
+  const pancham = mon({ ec: 33, pid: 33, species: 674, nick: 'Pancham', level: 8 });
+  // the known 1.0 address holds a copy of the team that no longer follows the game; the game's party lies elsewhere
+  // and Pancham is in it already – the catch was made, the nickname typed, before the search ran (the question's turn)
+  const live = 0x08d31000;
+  const stale = partyObject([chespin, fletch]);
+  const objs = { [live]: partyObject([chespin, fletch, pancham]) };
+  const mem = heap(objs);
+  const read = (a, n) => mem.read(a, n) || memory({ 0x08ce1ce8: stale })(a, n);
+  const state = {};
+  for (let i = 0; i < 3; i++) assert.equal(readGen67(xy, read, state).party.length, 2, 'the copy is all souldew sees');
+  const r = await locateCtrParty(xy, mem, state, { team: readGen67(xy, read, state).party });
+  assert.equal(r.found, '0x8D31000');
+  // the very next read: Pancham – before 3.2.2 the found place had to change once more (the next battle's experience)
+  const got = readGen67(xy, read, state);
+  assert.deepEqual(got.party.map((m) => m.nickname), ['Chespin', 'Fletchling', 'Pancham']);
+  assert.deepEqual(state.g67Log, [{ from: '1.0', to: 'found', why: 'grew' }]);
+  // and stays: the copy at 1.0 never takes it back
+  assert.equal(readGen67(xy, read, state).party.length, 3);
+});
+
+test('ticket #98: a found place moves the lock at once only for a Pokémon never seen – a deposited one, another trainer\'s party don\'t', async () => {
+  const xy = addresses.games.find((g) => g.id === 'xy');
+  const chespin = mon({ ec: 41, pid: 41, species: 650, nick: 'Chespin', level: 12 });
+  const fletch = mon({ ec: 42, pid: 42, species: 661, nick: 'Fletchling', level: 9 });
+  // Fletchling was in the team, then deposited: the team (at the known address) is Chespin alone. A found party object
+  // that still has both is an old copy – not a catch: the lock stays
+  const team = { 0x08ce1ce8: partyObject([chespin, fletch]) };
+  const old = 0x08d50000;
+  const objs = { [old]: partyObject([chespin, fletch]) };
+  const mem = heap(objs);
+  const read = (a, n) => mem.read(a, n) || memory(team)(a, n);
+  const state = {};
+  assert.equal(readGen67(xy, read, state).party.length, 2);
+  team[0x08ce1ce8] = partyObject([chespin]);
+  assert.equal(readGen67(xy, read, state), null); // (a shrink is confirmed by a second read)
+  assert.equal(readGen67(xy, read, state).party.length, 1);
+  await locateCtrParty(xy, mem, state, { team: [pk6Mon(encryptPK6(chespin), 6)] });
+  assert.equal(state.g67Extra?.[0]?.addr, '0x8D50000');
+  for (let i = 0; i < 3; i++) assert.deepEqual(readGen67(xy, read, state).party.map((m) => m.nickname), ['Chespin']);
+  assert.equal(state.g67Log, undefined);
+  // the found block is reused for another trainer's party that keeps changing: never read, never moved to
+  const foe = (lv) => mon({ ec: 99, pid: 99, species: 19, nick: 'Rattata', level: lv, tid: 1, sid: 2 });
+  for (let lv = 3; lv < 7; lv++) {
+    objs[old] = partyObject([foe(lv), foe(lv + 1)].map((m, i) => (i ? mon({ ec: 98, pid: 98, species: 16, nick: 'Pidgey', level: lv, tid: 1, sid: 2 }) : m)));
+    assert.deepEqual(readGen67(xy, read, state).party.map((m) => m.nickname), ['Chespin']);
+  }
+  assert.equal(state.g67Log, undefined);
 });
 
 // ---- the party's order and count (#79, #81, #37) ------------------------------------------------------------------------
@@ -795,4 +906,29 @@ test('the party object is used only when it is one – the six objects, one each
   assert.deepEqual(regions67(xy).map((r) => [r.addr, r.len]), [[0x08ce1cf8 - PARTY_LEAD, PARTY_LEAD + PARTY_BYTES], [at - PARTY_LEAD, PARTY_LEAD + PARTY_BYTES]]);
   assert.equal(orderedSlots(good, at).count, 2);
   assert.equal(orderedSlots(good.subarray(0, 100), at), null);
+});
+
+// From community PR #78 (QuantumBoy-729), ported to 3.2.2
+test('diagnostics (#78): a slot that holds data but is turned down says why – and the party read says so once per change', () => {
+  const a = mon({ ec: 1, pid: 11, species: 650, nick: 'Chespin' });
+  const b = mon({ ec: 2, pid: 22, species: 661, nick: 'Fletchling', status: 0x1234 }); // a status value the reader doesn't know
+  const c = mon({ ec: 3, pid: 33, species: 659, nick: 'Bunnelby' });
+  const ram = ramParty([a, b, c]);
+  const rejected = [];
+  assert.equal(partyFromRegion(ram, 6, null, rejected).length, 1, 'the Pokémon behind the turned-down slot stay hidden');
+  assert.deepEqual(rejected.map((x) => [x.slot, x.why, x.status]), [[1, 'status', 0x1234]]);
+  assert.equal(pk6Why(encryptPK6(mon({ level: 0 })), 6).why, 'level/hp');
+  assert.equal(pk6Why(encryptPK6(mon({ species: 800 })), 6).why, 'species');
+  const blank = [];
+  partyFromRegion(ramParty([a, new Uint8Array(BOX_SIZE + 0x1c)]), 6, null, blank);
+  assert.equal(blank.length, 0, 'a blank slot is no rejection');
+  const entry = { gen: 6, partyAddrs: [{ addr: '0x1000' }] };
+  const read = (addr, len) => (addr >= 0x1000 && addr - 0x1000 + len <= ram.length ? ram.subarray(addr - 0x1000, addr - 0x1000 + len) : null);
+  const seen = [];
+  const state = { onDiag: (d) => seen.push(d) };
+  readGen67(entry, read, state);
+  readGen67(entry, read, state);
+  readGen67(entry, read, state);
+  assert.equal(seen.length, 1);
+  assert.deepEqual([seen[0].type, seen[0].count, seen[0].rejected[0].why], ['party3ds', 1, 'status']);
 });

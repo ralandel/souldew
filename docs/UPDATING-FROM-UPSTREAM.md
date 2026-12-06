@@ -1,7 +1,7 @@
 # Updating souldew Renaissance from upstream souldew – and releasing it
 
 This is the runbook for bringing a new souldew release into souldew Renaissance and shipping it as
-`X.Y.Z-r.N`. Every step below has been done for real (3.0.0-r.1 … 3.1.0-r.1). Read it top to bottom the first time;
+`X.Y.Z-r.N`. Every step below has been done for real (3.0.0-r.1 … 3.3.0-r.1). Read it top to bottom the first time;
 afterwards the [checklist](#12-checklist) at the end is enough.
 
 Contents
@@ -50,9 +50,12 @@ What makes souldew Renaissance different from souldew (keep all of it on every u
 - **The official project's online services are off**, each behind an `EDITION` switch that also hides its settings:
   `liveRunsUrl: null` (Discord bot / Hall of Fame), `presence: false` ("playing now" heartbeat and the daily usage
   ping), `accounts: false` (souldew account, friends, souldew+, find a partner; server stub `accountsOff()`),
-  `discordActivity: false` (3.1's Discord Rich Presence, which shows the official souldew Discord app).
+  `discordActivity: false` (3.1's Discord Rich Presence, which shows the official souldew Discord app). 3.2's Community
+  hub is behind `accounts` too (only its rule templates stay, kept on this computer by the `accountsOff()` stub); 3.3's
+  daily usage statistics and their one-time question behind `presence`; 3.2.2's GitHub star question behind
+  `starAsk: false`.
 - **Its own updates**: feed on the fork's GitHub releases, signed with the fork's own Ed25519 key
-  (`package.json → updates.publicKey`); releases may have no macOS DMG (`scripts/release.mjs --no-mac`,
+  (`package.json → updates.publicKey`), and **no `updates.countFeed`** (3.3: upstream asks api.souldew.app first); releases may have no macOS DMG (`scripts/release.mjs --no-mac`,
   `shared/update.mjs` accepts a feed without the top-level DMG).
 - **Its own ROM hacks**: `shared/data/catalog-edition.json`, merged over upstream's `catalog.json` (Rising Ruby,
   Sinking Sapphire – 3DS games recognised by their contents fingerprint).
@@ -198,7 +201,7 @@ These files conflict on almost every merge. The right resolution has always been
 
 | File | Resolution |
 |---|---|
-| `package.json` | `"name": "souldew-renaissance"`, `"version": "X.Y.Z-r.1"`. Keep the fork's `build` (productName `souldew Renaissance`, appId, nsis names, `updates.repo` / `publicKey`). `build.dmg.artifactName` must stay `souldew-${version}-${arch}.${ext}` (the product name has a space; `release.yml` looks for `dist/souldew-<v>-arm64.dmg`). Take upstream's new scripts/dependencies. |
+| `package.json` | `"name": "souldew-renaissance"`, `"version": "X.Y.Z-r.1"`. Never take upstream's `updates.countFeed` (3.3) nor its `publicKey`. Keep the fork's `build` (productName `souldew Renaissance`, appId, nsis names, `updates.repo` / `publicKey`). `build.dmg.artifactName` must stay `souldew-${version}-${arch}.${ext}` (the product name has a space; `release.yml` looks for `dist/souldew-<v>-arm64.dmg`). Take upstream's new scripts/dependencies. |
 | `package-lock.json` | Two hunks (top and `packages[""]`): same name and version as `package.json`. Don't regenerate it. If dependencies changed, run `npm install --package-lock-only` afterwards and check the diff. |
 | `CHANGELOG.md` | Order: **new `## X.Y.Z-r.1` (French)**, then upstream's new `## X.Y.Z` section(s), then the fork's previous `-r.*` sections, then the rest. See §8. |
 | `electron/main.mjs` | Every `'souldew'`, `'studio.soullink.app'`, `'SoulLink Studio'`, `47390` becomes `EDITION.name` / `EDITION.appId` / `EDITION.dataFolder` / `EDITION.port`. New windows (3.0.3's run overview) get `title: EDITION.name`. 3.0.2's data folder move: `DEFAULT_DATA = join(APP_DATA, EDITION.dataFolder)`, maintenance profile `EDITION.maintenanceFolder`. |
@@ -208,6 +211,8 @@ These files conflict on almost every merge. The right resolution has always been
 | `web/lib/linksession.mjs` | `SLOT_RE = /^p[1-8]$/`; any new inline `/^p[1-4]$/` becomes `SLOT_RE`. |
 | `web/views/settings/online.mjs` | Each Discord / online item stays behind its `EDITION` switch; the Discord group shows when at least one of them is on. |
 | `web/views/findpartner.mjs` | `if (!EDITION.accounts \|\| <upstream's own condition>) return null;` |
+| `server/lib/accounts/index.mjs` | Upstream's new imports + `EDITION`; `createAccounts({ …upstream's params, enabled = … })` starts with `if (!enabled) return accountsOff({ hubDir });`. Any new method `server/app.mjs` calls on `accounts` (3.2: `pinUpload`, `pinMedia`) needs a stub in `accountsOff()`. |
+| `docs/PRIVACY.md` | The fork's note on top (updated for what the new version would send), then upstream's text. |
 | `web/app.mjs` | Union of both import lists (fork: `openExternal`, `LINKS`, `EDITION`). |
 | `web/views/soullink.mjs` | Keep the fork's 3DS-hack join messages (`ctrHackRun`, `otherHackBuild`, `join.missingHack`) inside upstream's new code. |
 | `server/lib/library.mjs` | Keep `ctrHackOf()` and the `info.fingerprint` lookup (3DS hacks) inside upstream's `describeRom`. |
@@ -477,3 +482,4 @@ Never:
 | 3.0.1-r.2 | – | The fork's own Boundless Black 2 support. |
 | 3.0.3-r.1 | 3.0.2 + 3.0.3 | Upstream's Boundless Black 2 replaces the fork's (cheats/link/raids off for it). Data-folder move: own pointer file and maintenance profile (`EDITION.dataPointer`, `maintenanceFolder`). Run overview window titled with `EDITION.name`. Optional Intel DMG alongside the optional arm64 DMG. |
 | 3.1.0-r.1 | 3.1.0 | Challenge modes in (slot-generic; `/wild/` route widened to p1–p8). Discord Rich Presence off (`EDITION.discordActivity`): it uses the official souldew Discord app. Per-partner video/stills kept with the fork's cap of 3 video watchers. |
+| 3.3.0-r.1 | 3.2.0 … 3.3.0 | Community hub off with the account (rail entry, route, legal links, Popular templates); its local rule templates kept through `accountsOff({ hubDir })` (a template's `app_version` must be X.Y.Z → the fork's `-r.N` is cut). Daily usage stats + their question behind `EDITION.presence`; star question and Help button behind the new `EDITION.starAsk`. No `countFeed`: updates only from the fork's GitHub. Partner pictures to the area windows (`web/lib/relaymsg.mjs`) widened to `ALL_SLOTS`. |

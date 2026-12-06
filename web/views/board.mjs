@@ -32,6 +32,7 @@ import { ChallengeModes, ModeStatus, RunModes, marksOfState, BlameCard } from '.
 import { modesUnknownTo } from '../lib/modes.mjs';
 import { TIGHT_CAPS } from '/shared/modes.mjs';
 import { PartnerTogether } from './together.mjs';
+import { SaveTemplateModal } from './templatebar.mjs';
 
 
 /** Is `slot` connected right now? Per player once the app tracks it (`onlineSlots`), before that "any partner". */
@@ -684,11 +685,15 @@ function RoutesTab() {
   </div>`;
 }
 
-function EncounterModal({ area, slot, onClose }) {
+/**
+ * A player's encounter of an area, entered by hand. Also the play view's "I caught it" when souldew still can't see the
+ * catch (`species`: the Pokémon of that battle, filled in).
+ */
+export function EncounterModal({ area, slot, onClose, species: given = null }) {
   const { doc, manifest, me, runData, inbox, setInbox } = useApp();
   const existing = doc.get(`enc:${area}:${slot}`, null);
   const [outcome, setOutcome] = useState(existing?.outcome || 'caught');
-  const [species, setSpecies] = useState(existing?.species || null);
+  const [species, setSpecies] = useState(existing?.species || given || null);
   const [nickname, setNickname] = useState(existing?.nickname || '');
   const [level, setLevel] = useState(existing?.level || '');
   const [shiny, setShiny] = useState(!!existing?.shiny);
@@ -999,8 +1004,16 @@ export function RulesTab() {
     }
     logRulesChange(doc, manifest, me, r, getRules(doc, manifest));
   };
+  // "Save as template": this run's rules for a later one (or to share) – the template is a copy, the run never changes
+  const [saveTpl, setSaveTpl] = useState(false);
+  const runGame = manifest.game?.hackId ? hackById(manifest.game.hackId) : null;
+  const baseGame = gameById(manifest.game?.id);
   const blackoutText = { party: t('rules.b4Solo', 'If your whole team faints (blackout), the run is over.'), box: t('rules.b4SoloBox', 'The run is over once no living Pokémon is left – in the team or in the box.'), off: t('rules.b4SoloOff', 'A blackout doesn’t end the run – you decide when it’s over.') }[r.blackout];
   return html`<div class="stack-l">
+    <div class="row nowrap"><span class="grow small muted">${t('tpl.fromRunHint', 'Liked these rules? Keep them for your next run – or share them.')}</span>
+      <button class="btn" onClick=${() => setSaveTpl(true)}><${Icon} name="save" size=${15} />${t('tpl.saveAs', 'Save as template')}</button></div>
+    ${saveTpl && html`<${SaveTemplateModal} rules=${r} mode=${solo ? 'nuzlocke' : 'soullink'} game=${runGame?.name || (baseGame ? gameTitle(baseGame) : manifest.game?.title || '')}
+      gameId=${runGame?.id || baseGame?.variantOf || baseGame?.id || null} onClose=${() => setSaveTpl(false)} />`}
     ${!solo && html`<${HostRulesNote} host=${hostName} mine=${mine} players=${n} />`}
     <section class="panel stack">
       <h2>${t('rules.basics', 'The basics')}</h2>

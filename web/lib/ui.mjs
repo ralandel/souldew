@@ -87,7 +87,7 @@ export function DialogBoundary({ children, id, onError, toast }) {
 }
 
 let modalSeq = 0;
-export function Modal({ open, onClose, title, children, footer, wide }) {
+export function Modal({ open, onClose, title, children, footer, wide, className = '' }) {
   const ref = useRef(null);
   const opener = useRef(null);
   const isOpen = useRef(open);
@@ -117,7 +117,7 @@ export function Modal({ open, onClose, title, children, footer, wide }) {
     restore();
   }, []);
   // Escape is handled on keydown (Chrome's close watcher may skip `cancel`); onClose syncs any other native close.
-  return html`<dialog class=${`modal ${wide ? 'wide' : ''}`} ref=${ref} aria-modal="true" aria-labelledby=${titleId}
+  return html`<dialog class=${`modal ${wide ? 'wide' : ''} ${className}`} ref=${ref} aria-modal="true" aria-labelledby=${titleId}
     onClick=${(e) => e.target === e.currentTarget && onClose?.()}
     onClose=${() => isOpen.current && onClose?.()}
     onCancel=${(e) => { e.preventDefault(); onClose?.(); }}

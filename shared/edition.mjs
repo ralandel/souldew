@@ -63,6 +63,9 @@ export const EDITION = Object.freeze({
    *  server/lib/discordactivity.mjs) – it shows the official souldew Discord application ("Playing souldew", its
    *  pictures from souldew.app, a "Get souldew" button). false: the Discord app is never touched, the setting hides. */
   discordActivity: false,
+  /** "Enjoying souldew? Star it on GitHub" (3.2.2: a one-time question, shared/starask.mjs, and a button in Help) – a star
+   *  on this fork's repository helps nobody find souldew. false: never asked, no button. */
+  starAsk: false,
 
   /** Public addresses shown in the app (shared/links.mjs). */
   links: {
