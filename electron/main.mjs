@@ -13,7 +13,7 @@ import { RENDERER_COOKIE } from '../server/lib/guard.mjs';
 import { randomBytes } from 'node:crypto';
 import { grantPicked } from '../server/lib/grants.mjs';
 import { chromiumSwitches, startDecision, crashDecision, gpuInfoSummary, safeGraphicsRequested, withoutSafeGraphics } from '../shared/gpu.mjs';
-import { sameOrigin, safeExternalUrl, subframeNavigationAllowed, permissionAllowed, isTrustedIpcSender, titleBarColors, initialWindowSize, signInUrl, overviewNavigationAllowed, overviewPlacement, OVERVIEW_PATH, OVERVIEW_SIZE } from './guards.mjs';
+import { sameOrigin, safeExternalUrl, subframeNavigationAllowed, permissionAllowed, isTrustedIpcSender, titleBarColors, initialWindowSize, signInUrl, overviewNavigationAllowed, undockPlacement, OVERVIEW_PATH, UNDOCK_SIZES } from './guards.mjs';
 import { appLang, textsFor } from './texts.mjs';
 import { validUiScale, fitUiScale, windowChromeAt } from '../shared/uiscale.mjs';
 import { startMode, readPointer, writePointer, targetFor, planCopy, freeSpace, oldCopyInfo, removeOldCopy, forgetMovedAway, moveEntry, onFatDrive, largestFile, FAT_MAX, HEADROOM } from '../server/lib/datamove.mjs';
@@ -357,7 +357,7 @@ function createWindow() {
   // in-game save asks first. The page reports that state with its texts in the UI language.
   win.webContents.on('did-navigate', () => {
     unsaved = null; // a reloaded page reports again once its game runs
-    overview?.close(); // (the page that fed it is gone)
+    closeUndocked(); // (the page that fed them is gone)
   });
   win.on('close', (e) => {
     if (closeOk || !unsaved) return lastMomentFirst(e);
@@ -380,42 +380,81 @@ function createWindow() {
   });
   win.on('closed', () => {
     win = null;
-    overview?.close(); // (it lives only beside the app window – and the app quits once both are gone)
+    closeUndocked(); // (they live only beside the app window – and the app quits once all are gone)
   });
 }
 
-// ---- the run overview in a window of its own (web/overview.html, web/lib/overview.mjs) -------------------------------
-// The dock's "Open in a window": team, place, battle helper, graveyard and rules in a window that can go to another
-// screen. Created here, on the app window's (trusted) request – the pages themselves still never open windows. It gets
-// its own preload with no IPC at all (electron/overview-preload.cjs) and stays on its one page; its live data comes
-// from the app window over a BroadcastChannel (same origin, same session), read-only. Its place and size are kept in
-// config.json (overviewBounds) and only used again while they are still on a connected screen.
-let overview = null;
-let overviewSave = null;
-function overviewBoundsNow() {
-  if (!overview || overview.isDestroyed()) return;
-  const b = overview.getNormalBounds(); // (not the maximized / fullscreen size)
-  patchConfig({ overviewBounds: { x: b.x, y: b.y, width: b.width, height: b.height } });
+// ---- the play view's areas in windows of their own (web/overview.html, web/lib/overview.mjs) ---------------------------
+// "Everything but the game" (the companion window, a dashboard) or one area (place and rules, the battle helper, the
+// linked groups, the partners' games) in a window that can go to another screen. Created here, on the app window's
+// (trusted) request – the pages themselves still never open windows. Each gets its own preload with no IPC at all
+// (electron/overview-preload.cjs) and stays on its one page; its live data comes from the app window over a
+// BroadcastChannel (same origin, same session), read-only, and what it asks for goes back the same way. Place and size
+// are kept per area in config.json (undockBounds – the companion's also from the 3.2 overview window, overviewBounds)
+// and only used again while they are still on a connected screen; the first time an area goes to another screen if
+// there is one.
+const UNDOCK_GROUPS = Object.keys(UNDOCK_SIZES);
+const undocked = new Map(); // group → BrowserWindow
+const undockSave = new Map(); // group → timer
+function savedBounds(group) {
+  const c = readConfig();
+  return c.undockBounds?.[group] || (group === 'all' ? c.overviewBounds : null) || null;
 }
-function openOverview() {
-  if (!win || !serverUrl) return false;
-  if (overview) {
-    if (overview.isMinimized()) overview.restore();
-    overview.showInactive(); // (to the front – the game keeps the keyboard)
-    overview.moveTop();
+function boundsNow(group) {
+  const w = undocked.get(group);
+  if (!w || w.isDestroyed()) return;
+  const b = w.getNormalBounds(); // (not the maximized / fullscreen size)
+  const c = readConfig();
+  const all = c.undockBounds && typeof c.undockBounds === 'object' && !Array.isArray(c.undockBounds) ? c.undockBounds : {};
+  const keep = Object.fromEntries(Object.entries(all).filter(([k]) => UNDOCK_GROUPS.includes(k)));
+  patchConfig({ undockBounds: { ...keep, [group]: { x: b.x, y: b.y, width: b.width, height: b.height } } });
+}
+/** The open area windows and the screen each is on (1-based, of how many): what the play view's pill says. */
+function undockState() {
+  let displays = [];
+  try {
+    displays = screen.getAllDisplays();
+  } catch {
+    // no display information
+  }
+  return [...undocked.entries()].filter(([, w]) => !w.isDestroyed()).map(([group, w]) => {
+    let display = 0;
+    try {
+      const d = screen.getDisplayMatching(w.getBounds());
+      display = displays.findIndex((x) => x.id === d.id) + 1;
+    } catch {
+      // unknown
+    }
+    return { group, display, displays: displays.length };
+  });
+}
+const tellUndock = () => send('undock', undockState());
+function closeUndocked(group = null) {
+  for (const [g, w] of [...undocked.entries()]) if ((!group || g === group) && !w.isDestroyed()) w.close();
+}
+function openUndock(group) {
+  if (!win || !serverUrl || !UNDOCK_GROUPS.includes(group)) return false;
+  const have = undocked.get(group);
+  if (have && !have.isDestroyed()) {
+    if (have.isMinimized()) have.restore();
+    have.showInactive(); // (to the front – the game keeps the keyboard)
+    have.moveTop();
     return true;
   }
+  // everything in one window replaces the single areas (they are in it)
+  if (group === 'all') for (const g of UNDOCK_GROUPS) if (g !== 'all') closeUndocked(g);
   let displays = [];
   try {
     displays = screen.getAllDisplays().map((d) => d.workArea);
   } catch {
     // no display information – the system places it
   }
-  const place = overviewPlacement(readConfig().overviewBounds, displays, win.getBounds());
-  overview = new BrowserWindow({
+  const size = UNDOCK_SIZES[group];
+  const place = undockPlacement(savedBounds(group), displays, win.getBounds(), size, { other: true, fill: group === 'all' });
+  const own = new BrowserWindow({
     ...place,
-    minWidth: OVERVIEW_SIZE.minWidth,
-    minHeight: OVERVIEW_SIZE.minHeight,
+    minWidth: size.minWidth,
+    minHeight: size.minHeight,
     title: 'souldew',
     backgroundColor: '#1b1a1f',
     // the system's own frame and title bar on every platform (Linux: the desktop's decorations), no menu bar
@@ -434,8 +473,8 @@ function openOverview() {
       zoomFactor: ui.applied, // the interface size (Chromium keeps the zoom per origin – it follows the app window's)
     },
   });
-  if (!MAC) overview.setMenu(null); // (Windows / Linux: the app menu's shortcuts belong to the app window)
-  const own = overview;
+  undocked.set(group, own);
+  if (!MAC) own.setMenu(null); // (Windows / Linux: the app menu's shortcuts belong to the app window)
   // it never opens anything – no windows, no other page, no other origin (subframes included)
   own.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   own.webContents.on('will-navigate', (e) => {
@@ -451,23 +490,26 @@ function openOverview() {
   own.once('ready-to-show', () => {
     if (own.isDestroyed()) return;
     own.showInactive(); // next to the game without taking the keyboard from it
-    send('overview', true);
+    tellUndock();
   });
   const later = () => {
-    clearTimeout(overviewSave);
-    overviewSave = setTimeout(overviewBoundsNow, 800);
+    clearTimeout(undockSave.get(group));
+    undockSave.set(group, setTimeout(() => {
+      boundsNow(group);
+      tellUndock(); // (it may be on another screen now)
+    }, 800));
   };
   own.on('move', later);
   own.on('resize', later);
   own.on('close', () => {
-    clearTimeout(overviewSave);
-    overviewBoundsNow();
+    clearTimeout(undockSave.get(group));
+    boundsNow(group);
   });
   own.on('closed', () => {
-    if (overview === own) overview = null;
-    send('overview', false);
+    if (undocked.get(group) === own) undocked.delete(group);
+    tellUndock();
   });
-  own.loadURL(new URL(OVERVIEW_PATH, serverUrl).href);
+  own.loadURL(new URL(`${OVERVIEW_PATH}?group=${group}`, serverUrl).href);
   return true;
 }
 
@@ -674,12 +716,16 @@ handle('reveal', (e, path) => {
 });
 handle('open-external', (e, url) => openExternalSafe(url));
 handle('app-info', () => ({ version: app.getVersion(), packaged: app.isPackaged, dataDir: app.getPath('userData'), platform: process.platform }));
-// the run overview window (openOverview above): open it / bring it forward, close it, is it open?
-handle('overview-open', () => openOverview());
-handle('overview-close', () => {
-  overview?.close();
+// the play view's areas in windows of their own (openUndock above): open one / bring it forward, close one (or all),
+// which are open – the 3.2 overview window is the companion ("all")
+handle('undock-open', (e, group) => openUndock(String(group)));
+handle('undock-close', (e, group) => {
+  closeUndocked(typeof group === 'string' && UNDOCK_GROUPS.includes(group) ? group : null);
 });
-handle('overview-state', () => !!overview);
+handle('undock-state', () => undockState());
+handle('overview-open', () => openUndock('all'));
+handle('overview-close', () => closeUndocked('all'));
+handle('overview-state', () => undocked.has('all'));
 
 // ---- Settings › Games › Data folder (server/lib/datamove.mjs) ------------------------------------------------------------
 // The page asks what the folder is, picks a new place (the native dialog – the page never hands in a path), and confirms

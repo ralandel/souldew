@@ -35,12 +35,13 @@ contextBridge.exposeInMainWorld('sls', {
     apply: (kind) => ipcRenderer.invoke('data-folder-apply', kind === 'adopt' ? 'adopt' : 'move'),
     removeOld: () => ipcRenderer.invoke('data-folder-remove-old'),
   },
-  // The run overview in a window of its own (the dock's "Open in a window"): open it (or bring it forward), close it,
-  // is it open? The window says 'overview' (true / false) when it opens and closes.
-  overview: {
-    open: () => ipcRenderer.invoke('overview-open'),
-    close: () => ipcRenderer.invoke('overview-close'),
-    state: () => ipcRenderer.invoke('overview-state'),
+  // The play view's areas in windows of their own – "all" (everything but the game: the companion window) or one of
+  // 'place' | 'battle' | 'team' | 'partners': open one (or bring it forward), close one (no group: all of them), which
+  // are open ([{ group, display, displays }]). The windows say 'undock' (that list) when they open, move and close.
+  undock: {
+    open: (group) => ipcRenderer.invoke('undock-open', String(group)),
+    close: (group) => ipcRenderer.invoke('undock-close', group == null ? null : String(group)),
+    state: () => ipcRenderer.invoke('undock-state'),
   },
   update: {
     state: () => ipcRenderer.invoke('update-state'),
@@ -51,7 +52,7 @@ contextBridge.exposeInMainWorld('sls', {
     showDownload: () => ipcRenderer.invoke('update-show'),
   },
   on: (channel, fn) => {
-    if (!['navigate', 'emu', 'menu', 'update', 'overview', 'fullscreen', 'ui-scale', 'quitting'].includes(channel)) return () => {};
+    if (!['navigate', 'emu', 'menu', 'update', 'undock', 'fullscreen', 'ui-scale', 'quitting'].includes(channel)) return () => {};
     const listener = (e, ...args) => fn(...args);
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
