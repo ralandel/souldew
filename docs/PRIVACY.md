@@ -77,8 +77,10 @@ The code: [`web/lib/presence.mjs`](../web/lib/presence.mjs) (when a game runs) a
 
 ## Daily usage count
 
-**Off unless you switch it on** (since 3.2 its own switch – in the welcome tour or Settings › Online › “Help with
-anonymous daily usage statistics”; off for earlier installs too, until 3.1 it ran under the “playing now” switch). Then
+**Off unless you switch it on** (since 3.2 its own switch – Settings › Online › “Help with anonymous daily usage
+statistics”; off for earlier installs too, until 3.1 it ran under the “playing now” switch). Since 3.2.3 the app asks
+once (shared/usageask.mjs): after the welcome tour or the update, “Yes, count me in” / “No thanks”; closing it is no
+answer and it asks at most once more, a week later. Then
 once a day souldew counts that it was used – so the team can see how many people use it, which versions and systems,
 and whether people come back. There is no id for your computer or for you. It rests on your consent: the file below is
 stored on your computer and its days leave it as counts (§ 25(1) TDDDG, Art. 6(1)(a) GDPR).
@@ -130,8 +132,10 @@ Settings › Online › **“Help with anonymous daily usage statistics”** –
 For completeness – none of these carry anything about you beyond the request itself:
 
 - **Updates:** at start and every four hours the desktop app downloads the signed `latest.json` of the newest release
-  from GitHub (`github.com/souldewapp/souldew/releases/latest/download/latest.json`) to see whether there is a new
-  version. Switch: Settings › About › **“Check for updates automatically”** (`"updateCheck": false` in `config.json`;
+  to see whether there is a new version. Since 3.2.3 it asks `api.souldew.app/update/latest.json?v=…&os=…&arch=…&k=start|poll`
+  first – the bot passes on GitHub's signed file unchanged and keeps only daily totals by version, system, processor
+  and kind (no IP, no id, no single requests; 400 days; Art. 6(1)(f) GDPR) – and GitHub
+  (`github.com/souldewapp/souldew/releases/latest/download/latest.json`) when that doesn't answer or doesn't verify. Switch: Settings › About › **“Check for updates automatically”** (`"updateCheck": false` in `config.json`;
   also in the welcome tour and on the Windows installer's page). Off: souldew only asks when you click “Check for
   updates”; a download only ever starts when you click “Update”.
 - **Playing together:** SoulLink apps find each other over public Nostr relays and then connect directly (WebRTC),

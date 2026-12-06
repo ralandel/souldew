@@ -5823,5 +5823,10 @@
   "hub.ob.tomorrowAt": "mañana, {time}",
   "hub.err.termsOutdated": "Las condiciones de uso acaban de cambiar. Lee la nueva versión y vuelve a aceptarla.",
   "hub.rep.help": "¿Algo te preocupa o te hace daño? Habla con alguien de confianza. Ayuda gratuita e independiente en Alemania:",
-  "hub.rep.emergency": "En caso de emergencia: 112."
+  "hub.rep.emergency": "En caso de emergencia: 112.",
+  "usageAsk.title": "¿Nos ayudas a contar a los jugadores de souldew?",
+  "usageAsk.text": "souldew es gratis: saber cuánta gente lo usa nos ayuda a decidir qué crear después.",
+  "usageAsk.small": "Una vez al día la app envía de forma anónima «souldew se usó hoy» con la versión y el sistema: sin nombre, sin juegos, sin IP. Para ello, souldew guarda en este ordenador una lista de los días en que se usó. Puedes cambiarlo cuando quieras en Ajustes › En línea.",
+  "usageAsk.yes": "Sí, contadme",
+  "usageAsk.no": "No, gracias"
 }

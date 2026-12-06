@@ -7,9 +7,9 @@ import { app, ipcMain, shell } from 'electron';
 import { readFileSync, existsSync, mkdirSync, rmSync, renameSync, copyFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { feedUrlFrom, updateAction, actionFor, assetFor, dmgAssetName, winAssetName, linuxAssetName } from '../shared/update.mjs';
+import { feedUrlFrom, feedUrlsFrom, updateAction, actionFor, assetFor, dmgAssetName, winAssetName, linuxAssetName } from '../shared/update.mjs';
 import {
-  feedKeyPolicy, fetchFeed, downloadFile, verifyFile, bundleFromExe, canReplace, cleanupStaging, stageFromDmg, swapBundle,
+  feedKeyPolicy, fetchFirstFeed, downloadFile, verifyFile, bundleFromExe, canReplace, cleanupStaging, stageFromDmg, swapBundle,
   nsisInstallDir, launchInstaller, windowsInstallPlan, cleanupWorkDir,
   appImageFromEnv, appImageStagedPath, canReplaceAppImage, makeExecutable, swapAppImage, cleanupAppImageStaging, appImageRelaunch,
   scheduleUpdateChecks,
@@ -127,12 +127,21 @@ export function setupUpdater({ send, trusted = () => false, autoCheck = () => tr
     cleanupWorkDir(workDir);
   }
 
+  // The addresses of one check: souldew's server first (counts the check, see shared/update.mjs feedUrlsFrom), GitHub as
+  // the fallback. A development feed (SLS_UPDATE_FEED) is used alone and never counted.
+  let checks = 0;
+  const feedUrlsFor = () => {
+    const start = checks++ === 0;
+    if (!app.isPackaged) return [feedUrl];
+    return feedUrlsFrom(cfg, { version: current, platform: process.platform, arch: process.arch, start });
+  };
+
   async function check({ manual = false } = {}) {
     if (!feedUrl || BUSY.includes(state.phase) || state.phase === 'checking') return state;
     const prev = state.phase;
     set({ phase: 'checking', checkError: null });
     try {
-      const feed = await fetchFeed(feedUrl, { allowLocal, publicKey, requireSignature });
+      const feed = await fetchFirstFeed(feedUrlsFor(), { allowLocal, publicKey, requireSignature });
       // A release without a download for this platform (e.g. macOS only) is no update here.
       const action = actionFor(feed, current, target); // (minVersion never sends Windows to the manual route)
       if (action === 'none') return set({ phase: 'uptodate', update: null, checkedAt: Date.now() });

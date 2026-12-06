@@ -510,6 +510,20 @@ dialog.modal.star-ask { width: min(440px, calc(100vw - 32px)); }
 /* a star's middle sits a little below its box's: up a pixel, so it looks centred in the tile */
 .star-ask-icon svg { transform: translateY(-1px); }
 .star-ask-btnicon { display: inline-grid; place-items: center; }
+/* the one-time "Help us count souldew players?" question (views/usageask.mjs): "Yes" is the big, highlighted answer;
+   "No thanks" a quiet but readable text button (--ink-2 on the dialog, AA contrast) – skin tokens only */
+dialog.modal.usage-ask { width: min(460px, calc(100vw - 32px)); }
+.usage-ask .modal-body { gap: 18px; }
+.usage-ask-body { display: flex; align-items: flex-start; gap: 16px; }
+.usage-ask-text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.usage-ask-text p { margin: 0; color: var(--ink); line-height: 1.55; }
+.usage-ask-text .usage-ask-small { color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+.usage-ask-icon { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: var(--r-l); color: var(--tri);
+  background: color-mix(in srgb, var(--tri) 14%, transparent); border: 1px solid color-mix(in srgb, var(--tri) 30%, transparent); }
+.usage-ask-icon svg { display: block; }
+.usage-ask .modal-foot { align-items: center; }
+.usage-ask .usage-ask-yes { min-width: 170px; padding-top: 9px; padding-bottom: 9px; font-weight: 600; }
+.usage-ask .usage-ask-no { font-weight: 400; }
 .suggest { position: relative; }
 .suggest-list { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; background: var(--shell-3); border: 1px solid #0d0c10; border-radius: var(--r-m); max-height: 260px; overflow: auto; margin-top: 4px; box-shadow: 0 12px 30px #0009; }
 .suggest-list button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 8px; cursor: pointer; }

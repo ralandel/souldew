@@ -25,6 +25,7 @@ import { packFormatState, packMinVersion } from '../shared/runpack.mjs';
 import { okLibraryId } from '../shared/playtogether.mjs';
 import { isHostKey, unsigned } from '../shared/hostrules.mjs';
 import { cleanStarAsk } from '../shared/starask.mjs';
+import { cleanUsageAsk } from '../shared/usageask.mjs';
 import { clockMinutes } from '../shared/clock.mjs';
 import { signRules, signDraw, isHostComputer } from './lib/hostkey.mjs';
 import { isDrawKey } from '../shared/modes.mjs';
@@ -1158,6 +1159,8 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
         presence: config.presence !== false,
         // Settings › Online › "Daily usage statistics" (server/lib/usage.mjs): an opt-in – off unless switched on
         usageCount: config.usageCount === true,
+        // the one-time "Help us count souldew players?" question (shared/usageask.mjs): answered yet, closed how often
+        usageAsk: cleanUsageAsk(config.usageAsk),
         // Settings › Online › Discord: "Show what I'm playing on Discord" and its "Show the area" (both on unless switched off)
         discordActivity: config.discordActivity !== false,
         discordArea: config.discordArea !== false,
@@ -1179,7 +1182,7 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     const allowed = {};
     // No path-like keys here: emulatorPaths decides which program /launch runs, libraryFolders which folders are
     // scanned (set via /api/library/folders). Neither may be writable by a plain config POST.
-    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'starAsk', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'usageCount', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff']) {
+    for (const k of ['lang', 'onboarded', 'playerName', 'emulatorFor', 'lastRun', 'bootAnimation', 'sounds', 'shareScreen', 'shortcuts', 'controls', 'theme', 'pads', 'speedGuard', 'turboMax', 'fullTurbo', 'nativeCore', 'nativeEngine', 'gbLook', 'gpuBackend', 'gpuFallback', 'nag', 'nagOff', 'starAsk', 'padNav', 'ctrRenderer', 'ctrScale', 'wholePixels', 'skin', 'launchAnimation', 'launchPace', 'launchClear', 'handheld', 'favourites', 'presence', 'usageCount', 'usageAsk', 'updateCheck', 'whatsNew', 'uiScale', 'uiScaleHint', 'ctrFfHintOff']) {
       if (k in body) allowed[k] = body[k];
     }
     // Discord Rich Presence (server/lib/discordactivity.mjs): on unless switched off
@@ -1241,6 +1244,15 @@ export function startServer({ port = 7373, host = '127.0.0.1', background = true
     if ('padNav' in allowed) allowed.padNav = allowed.padNav !== false; // controller navigation (web/lib/padnav.mjs): on unless switched off
     if ('presence' in allowed) allowed.presence = allowed.presence !== false; // the anonymous "playing now" count: on unless switched off
     if ('usageCount' in allowed) allowed.usageCount = allowed.usageCount === true; // the daily usage count: off unless switched on (opt-in)
+    // its one-time question (shared/usageask.mjs): an answer stays an answer; flipping the switch (Settings) is an answer too
+    if ('usageAsk' in allowed || 'usageCount' in allowed) {
+      const was = cleanUsageAsk(loadConfig().usageAsk);
+      const next = 'usageAsk' in allowed ? cleanUsageAsk(allowed.usageAsk) : was;
+      if (was.answer && !next.answer) next.answer = was.answer;
+      if ('usageCount' in allowed) next.answer = allowed.usageCount ? 'yes' : 'no';
+      next.dismissed = Math.max(next.dismissed, was.dismissed);
+      allowed.usageAsk = next;
+    }
     if ('updateCheck' in allowed) allowed.updateCheck = allowed.updateCheck !== false; // the automatic update check: on unless switched off
     // the graphics backend electron/main.mjs applies at the next start; the fallback notice can only be dismissed
     if ('gpuBackend' in allowed) {

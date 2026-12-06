@@ -71,6 +71,8 @@ import { PlusView } from './views/plus.mjs';
 import { ThanksView } from './views/thanks.mjs';
 import { ThanksAsk } from './views/thanksask.mjs';
 import { StarAsk } from './views/starask.mjs';
+import { UsageAsk } from './views/usageask.mjs';
+import { USAGE_ASK, USAGE_ASK_EVENT, usageAskDue, mayAskUsage, usageAnswerPatch, usageDismissPatch } from '/shared/usageask.mjs';
 import { STAR_ASK, STAR_ASK_EVENT, countStarDay, starAskDue, quietLaunch, mayAskStar, updateCardShown, linkSessionActive, starAskDonePatch } from '/shared/starask.mjs';
 import { HandheldView } from './views/handheld.mjs';
 import { railGroups, FOOT_SECTIONS } from './lib/railnav.mjs';
@@ -419,6 +421,15 @@ function App() {
   const starLaunch = useRef(null); // { state, tour } – this launch's count and whether it started with the welcome tour
   const starOther = useRef(false); // another dialog came up on this launch
   const [starAsk, setStarAsk] = useState(false);
+  // The one-time "Help us count souldew players?" question (shared/usageask.mjs) – before the star question, never both
+  // on one launch (the star question waits for any other dialog that came up).
+  const [usageAsk, setUsageAsk] = useState(false);
+  const usageAsked = useRef(false); // this launch
+  useEffect(() => {
+    const open = () => setUsageAsk(true); // for trying it out: dispatchEvent(new Event('souldew:usageask'))
+    addEventListener(USAGE_ASK_EVENT, open);
+    return () => removeEventListener(USAGE_ASK_EVENT, open);
+  }, []);
   const starDone = useRef(false);
   const bootEnded = useRef(0);
   useEffect(() => { if (!boot) bootEnded.current = Date.now(); }, [boot]);
@@ -1273,6 +1284,27 @@ function App() {
     }, wait);
     return () => clearTimeout(id);
   }, [starAsk, status, route.route, boot, showOnboarding, session, linkPlay?.phase, partnerOnline, update?.phase, update?.update, whatsNew, nag]);
+  const usageFree = () => !usageAsked.current && !!status && mayAskUsage({
+    due: usageAskDue({ state: status.config?.usageAsk, usageCount: status.config?.usageCount === true, onboarded: !!status.config?.onboarded }),
+    route: route.route, boot, onboarding: showOnboarding, playing: !!sessionRef.current,
+    linkActive: linkSessionActive({ linkPlay, partnerOnline }), updateCard: updateCardShown(update),
+    dialogOpen: !!document.querySelector('dialog[open]'), whatsNew: !!whatsNew || !!nag,
+  });
+  useEffect(() => {
+    if (usageAsk || !usageFree()) return undefined;
+    const wait = Math.max(USAGE_ASK.QUIET_MS, bootEnded.current + USAGE_ASK.AFTER_BOOT_MS - Date.now());
+    const id = setTimeout(() => {
+      if (!usageFree()) return;
+      usageAsked.current = true;
+      setUsageAsk(true);
+    }, wait);
+    return () => clearTimeout(id);
+  }, [usageAsk, status, route.route, boot, showOnboarding, session, linkPlay?.phase, partnerOnline, update?.phase, update?.update, whatsNew, nag]);
+  const answerUsage = (patch) => {
+    usageAsked.current = true;
+    setUsageAsk(false);
+    api.post('/api/config', patch).then(() => reloadStatus()).catch(() => {});
+  };
   const native = !!window.sls?.native;
   // The rail has no "Play" item: the game belongs to the section of what it plays – a run to SoulLink or Nuzlocke,
   // a game of the library (free play) to the library. That item carries the green "playing" light, and while the
@@ -1365,6 +1397,10 @@ function App() {
     <${WhatsNew} open=${whatsNew} onClose=${closeWhatsNew} />
     <${ThanksAsk} busy=${boot || playing || showOnboarding || whatsNew || starAsk || starDone.current} />
     <${StarAsk} open=${starAsk} onClose=${() => setStarAsk(false)} />
+    <${UsageAsk} open=${usageAsk}
+      onYes=${() => answerUsage(usageAnswerPatch(status?.config?.usageAsk, true))}
+      onNo=${() => answerUsage(usageAnswerPatch(status?.config?.usageAsk, false))}
+      onClose=${() => answerUsage(usageDismissPatch(status?.config?.usageAsk))} />
     ${manifest && linkPlay && !playFold && html`<${LinkBar} />`}
     <${Toasts} toasts=${toasts} dismiss=${(id) => setToasts((ts) => ts.filter((x) => x.id !== id))} />
     <${TrophyToasts} items=${trophyToasts} navigate=${navigate} dismiss=${(key) => setTrophyToasts((ts) => ts.filter((x) => x.key !== key))} />

@@ -2,6 +2,17 @@
 
 `npm run release` takes the release notes from the section of the version being released.
 
+## 3.2.3
+
+- **One question: may souldew count you?** Since 3.2.0 the anonymous daily usage statistics are off unless you switch
+  them on – and almost nobody found the switch. souldew now asks once, after the welcome tour or after this update:
+  "Yes, count me in" or "No thanks". Closing the question is no answer: the statistics stay off and souldew asks at
+  most once more, a week later. Settings › Online keeps the switch. What is sent is unchanged (no name, no games, no IP).
+- **Update checks go through api.souldew.app first.** The app fetches the same signed update file from souldew's own
+  address and only falls back to GitHub when that doesn't answer or doesn't verify – an update never depends on it. The
+  checks are counted as daily totals only (version, system, processor, whether it was the check at start) – no IP, no
+  id. The privacy policy describes both.
+
 ## 3.2.2
 
 - **X/Y and Omega Ruby/Alpha Sapphire: catches are counted again** (ticket #98, thanks to players on Discord). For some

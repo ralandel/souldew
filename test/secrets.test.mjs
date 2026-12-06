@@ -61,7 +61,10 @@ test('Live runs: the bot’s address is one public constant, the app has no secr
   // (both of its addresses: the bot's own domain, and the workers.dev one it falls back to)
   for (const host of [['souldew-discord-bot', 'sweeparena'].join('.'), ['api', 'souldew', 'app'].join('.')]) {
     const holders = files().filter((f) => readFileSync(f, 'utf8').includes(host));
-    assert.deepEqual(holders.map(rel), ['server/lib/liveruns.mjs'], host);
+    // (the bot's domain also in package.json: updates.countFeed, the counted update feed the Electron updater reads –
+    // shared/update.mjs feedUrlsFrom; GitHub stays the fallback)
+    const allowed = host.startsWith('api.') ? ['package.json', 'server/lib/liveruns.mjs'] : ['server/lib/liveruns.mjs'];
+    assert.deepEqual(holders.map(rel), allowed, host);
   }
   for (const f of ['server/lib/liveruns.mjs', 'shared/liveruns.mjs', 'web/lib/liveshare.mjs', 'web/lib/livecard.mjs', 'web/views/liveshare.mjs']) {
     const src = readFileSync(join(ROOT, f), 'utf8');
