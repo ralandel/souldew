@@ -7,9 +7,9 @@ import { Icon } from '../lib/icons.mjs';
 import { t, ago } from '../lib/i18n.mjs';
 import { api } from '../lib/api.mjs';
 import { serverErrorText } from '../lib/errors.mjs';
-import { gameById, gameTitle, speciesName, hackById, itemName, moveName } from '../lib/data.mjs';
+import { gameById, gameTitle, speciesName, hackById, itemName, moveName, pokeapi } from '../lib/data.mjs';
 import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
-import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure } from '/shared/live/parse.mjs';
+import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure, gameLang } from '/shared/live/parse.mjs';
 import { systemGeneration } from '/shared/romid.mjs';
 import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, zCrystals, locateCtrBag, moneyMax } from '/shared/live/cheats.mjs';
 import { CheatMenu, cheatConfirmText, cheatDoneText, cheatFailText } from './cheatmenu.mjs';
@@ -21,7 +21,7 @@ import { PartyGrid } from './party.mjs';
 import { PartnerScreens, PartnerTiles, usePartnerLayout, useScreenShare } from './partnerscreen.mjs';
 import { StatePanel, SaveAge, useSaveGuard, describeState, stateInfo, slotName, SHOT, MANUAL_SLOTS, AUTO_SLOT, otherCoreText, BROWSER_GB_CORE } from './savestates.mjs';
 import { RunStrip, LinkedPairs, GroupTrack, BattlePanel, RulesDrawer, useBattlePanelPrefs } from './session-info.mjs';
-import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romWramNow, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
+import { LocationSign, readHere, nextHere, areaOfHere, musicInfo, loadRomLocations, romSpeciesNow, romDataReady, romMaps3Now, romOwnNow, romDataNow, resetRomData } from './location.mjs';
 import { FeatureCheck, romFeatures } from '/shared/live/features.mjs';
 import { gymCapsFamily, hgssCaps, trialsPassed } from '/shared/routes.mjs';
 import { hardCapOn } from '/shared/rules.mjs';
@@ -30,7 +30,11 @@ import { battleTrainerId } from '/shared/live/raidhp.mjs';
 import { isBossTrainer } from '/shared/live/bosses.mjs';
 import { bossModeAvailable } from '/shared/modes.mjs';
 import { countBout } from '../lib/modes.mjs';
-import { shiftEntry } from '/shared/live/romwram.mjs';
+import { gbLiveEntry } from '/shared/live/romwram.mjs';
+import { gbBaseFromApi } from '/shared/live/selfcheck.mjs';
+import { pairRandoOk } from '/shared/restart.mjs';
+import { LiveCheck, verifiedTable } from '../lib/livecheck.mjs';
+import { ConfidenceNote } from './confidence.mjs';
 import { TeamGuard } from '/shared/live/teamguard.mjs';
 import { RulesTab, EncounterModal } from './board.mjs';
 import { ChoicesTab } from './playtogether.mjs';
@@ -101,7 +105,8 @@ async function liveTables() {
   const [charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4, addresses] = await Promise.all([
     j('charset_gen1.json'), j('charset_gen2.json'), j('charset_gen3.json'), j('gen1_index_to_dex.json'), j('gen3_index_to_dex.json'), j('gen4.json'), j('addresses.json'),
   ]);
-  TABLES = { T: new LiveTables({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4 }), addresses };
+  // (Game Boy: the app's base stats check the team's stats where the ROM's own aren't known – shared/live/selfcheck.mjs)
+  TABLES = { T: new LiveTables({ charsetGen1, charsetGen2, charsetGen3, gen1Index, gen3Index, gen4, gbBase: gbBaseFromApi(pokeapi()) }), addresses };
   return TABLES;
 }
 
@@ -125,7 +130,7 @@ function useTarget() {
       kind: 'run', key: `run-${manifest.id}-${me}`, system: manifest.game?.system || 'nds', code: manifest.game?.code, title: manifest.game?.title,
       rom: `/api/runs/${manifest.id}/file?inline=1&name=${encodeURIComponent(out.rom)}`, name: out.rom.replace(/\.\w+$/, ''),
       saveUrl: `/api/runs/${manifest.id}/save/${me}`, stateId: runStateId(manifest, me), label: manifest.name, gameId: manifest.game?.id,
-      runId: manifest.id, params: { run: manifest.id },
+      runId: manifest.id, params: { run: manifest.id }, hackId: manifest.game?.hackId || null,
       // the run's game may call more Pokémon shiny (shared/shiny.mjs) – the live reader counts them as the game does
       shinyOdds: shinyThreshold(manifest.shiny),
     };
@@ -136,6 +141,7 @@ function useTarget() {
     const id = p.patch ? `${p.rom}|${p.patch}` : p.rom;
     return {
       kind: 'solo', key: id, system: r.system, code: r.code, title: r.title, gameId: r.gameId,
+      hackId: (p.patch ? library.patches?.find((x) => x.id === p.patch)?.hackId : r.hackId) || null, // (what souldew was seen reading – verified.json)
       rom: p.patch ? `/api/library/patched?romId=${encodeURIComponent(p.rom)}&patchId=${encodeURIComponent(p.patch)}` : `/api/library/rom?id=${encodeURIComponent(p.rom)}`,
       name: r.name.replace(/\.\w+$/, ''), saveUrl: `/api/saves/solo?id=${encodeURIComponent(id)}`, stateId: id,
       // (a ROM patched before it was added is named after its hack – server/lib/library.mjs describeRom)
@@ -395,6 +401,7 @@ export function GameSession({ session, mode }) {
   // what souldew has confirmed it can read in this game (shared/live/features.mjs) – held items and moves only once
   // they all have names
   const [features, setFeatures] = useState(null);
+  const [conf, setConf] = useState(null); // how sure souldew is per feature (web/lib/livecheck.mjs) – the team's line
   const [ctrUpdate, setCtrUpdate] = useState(null); // 3DS: the update the game started with (server/lib/ctrupdate.mjs)
   const setBattle = (b) => setBattleState((prev) => (JSON.stringify(prev) === JSON.stringify(b) ? prev : b));
   const [demo, setDemo] = useState(false); // a catching demo is on (an NPC's battle – not shown, but still a battle)
@@ -1129,7 +1136,7 @@ export function GameSession({ session, mode }) {
       if (stopped) return;
       if (!tables) return setLiveState({ status: 'unsupported' });
       const { T, addresses } = tables;
-      entry = findEntry(addresses, { platform: target.system === 'gbc' ? 'gbc' : target.system, code: target.code, title: target.title });
+      entry = findEntry(addresses, { platform: target.system === 'gbc' ? 'gbc' : target.system, code: target.code, title: target.title, lang: gameLang(target.gameId) });
       // the ROM's own place names and map → location step (randomized games, other languages, hacks, Gen 5)
       if (entry) loadRomLocations(target.rom);
       setLiveState({ status: entry ? 'searching' : 'unsupported', entry: entry?.name });
@@ -1190,7 +1197,9 @@ export function GameSession({ session, mode }) {
       }
       // live loop
       let lastLocate = 0;
-      let wramEntry = null;
+      let gbEntry = null; // Game Boy: the entry as the ROM's own data confirms it (romwram.mjs gbLiveEntry)
+      const lc = new LiveCheck(); // the session's self-check and confidence (web/lib/livecheck.mjs)
+      setConf(null);
       let x3 = null; // (one entry object for the session: liveRef and the cheats compare it)
       const scan3Entry = (en) => (x3?.from === en ? x3.entry : (x3 = { from: en, entry: expandedEntry(en, romMaps3Now(), romOwnNow()?.items?.names) }).entry);
       let expandedMisses = 0; // reads in a battle without a team in an expanded engine (after ~15 s: "not supported")
@@ -1215,11 +1224,18 @@ export function GameSession({ session, mode }) {
         if (stopped) return false;
         for (const k of Object.keys(state)) if (k !== 'onDiag' && k !== 'gbSram') delete state[k];
         teamGuard.reset();
+        lc.reset();
         lastTeam = null;
         seenKeys = null;
         lastLocate = 0;
         diag('live', { type: 'resync', ...(why ? { why } : {}) });
         return true;
+      };
+      // a change of the self-check's verdict: into the diagnostics, and the team's line in the dock
+      const noteSelf = (r) => {
+        if (!r?.changed) return;
+        diag('selfcheck', { status: r.status, why: r.why });
+        setConf(lc.confidence(fc?.status() || null));
       };
       const tick = () => {
         if (stopped) return;
@@ -1258,13 +1274,20 @@ export function GameSession({ session, mode }) {
             setHere(null);
             setCheatGame(''); // (the bag isn't where the base game keeps it either)
           } else if (e.ramInfo().base >= 0) {
-            // a Game Boy hack built from the disassembly may have moved its RAM variables (Crystal Legacy: 11 bytes)
-            const wram = entry.gen <= 2 ? romWramNow() : null;
-            if (wram && wramEntry?.from !== entry) wramEntry = { from: entry, entry: { ...shiftEntry(entry, wram), wram } };
+            // a Game Boy hack built from the disassembly may have moved its RAM variables (Crystal Legacy: 11 bytes); a cart
+            // of another language is read only with what its code confirms, a Japanese one not at all (romwram.mjs gbLiveEntry)
+            if (entry.gen <= 2 && gbEntry?.from !== romOwnNow()) gbEntry = { from: romOwnNow(), ...gbLiveEntry(entry, romOwnNow(), addresses) };
             // an expanded GBA engine (Run & Bun), or a decomp hack whose RAM moved (romloc.mjs gen3RamMoved): the team is
             // searched for, the place read through SaveBlock1; Rare Candies only where it kept the base game's bag
             const expanded = entry.gen === 3 && (sp?.engine === 'expanded' || !!romMaps3Now()?.moved);
-            const ent = wram ? wramEntry.entry : expanded ? scan3Entry(entry) : entry;
+            const ent = entry.gen <= 2 ? gbEntry.entry : expanded ? scan3Entry(entry) : entry;
+            if (!ent) {
+              if (gbEntry.told !== gbEntry.why) diag('live', { type: 'gbEntry', why: gbEntry.why, header: romOwnNow()?.header || null });
+              gbEntry.told = gbEntry.why;
+              setLiveState({ status: 'unsupported', entry: entry.name });
+              setTimeout(tick, 700);
+              return;
+            }
             if (expanded) setCheatGame(cheatsFor(ent).join(','));
             if (liveRef.current?.entry !== ent) liveRef.current = { ...liveRef.current, entry: ent }; // (the cheats use it)
             const hereNow = readHere(ent, e.read, state);
@@ -1282,6 +1305,8 @@ export function GameSession({ session, mode }) {
             if (kept?.length) lastTeam = kept;
             if (read0?.party && !kept && teamGuard.held === 1) diag('live', { type: 'teamSwapHeld', size: read0.party.length, down: read0.party.filter((m) => m && m.maxHp > 0 && m.hp === 0).length, inBattle });
             const res = read0?.party && !kept ? null : read0;
+            // the self-check (shared/live/selfcheck.mjs): reads that keep failing their checks make the team "unsure"
+            noteSelf(lc.see({ res: read0, state, gen: entry.gen }));
             // 3DS: the party's address moved to another update's (a copy that stood still, ticket #35)
             for (const ev of state.g67Log?.splice(0) || []) diag('live', { type: 'ctrPartySwitch', ...ev, runs: state.ctrVersion ?? null });
             // (again when the ROM's data came only on a later try – the server couldn't read the file at first)
@@ -1294,6 +1319,8 @@ export function GameSession({ session, mode }) {
               const curatedCaps = hg || ((!!rd?.vanilla || rd?.header?.system === '3ds') && !!gymCapsFamily(target.gameId));
               fc = new FeatureCheck(romFeatures(rd, addresses, { curatedCaps }));
               fc.noteTypes(romFeatures(rd, addresses).types);
+              lc.setRom(rd, addresses, { curatedCaps, hackId: target.hackId || null, randomized: target.kind === 'run' && pairRandoOk(manifest) });
+              verifiedTable().then(() => !stopped && setConf(lc.confidence(fc?.status() || null)));
             }
             // An expanded engine's team is searched for – and there is none before the first Pokémon (Run & Bun's
             // intro takes minutes). Searching never stops: it used to give up after ~30 s without a team, so the
@@ -1313,7 +1340,8 @@ export function GameSession({ session, mode }) {
                 locateCtrParty(ent, { read: e.read, watch: e.watch }, state, { team })
                   .then((r) => r && diag('live', { type: 'ctrPartySearch', why, ...r }), () => {});
               };
-              const canSearch = entry.gen === 6 && e.watch && !inBattle && !state.g67Search && !state.ctrBagSearch && (ctrNoTeam.searches || 0) < 6;
+              // (Gen 7 too since 3.2.3 – gen67.mjs headedPartyAt; not checked in a real Gen 7 game yet)
+              const canSearch = entry.gen >= 6 && e.watch && !inBattle && !state.g67Search && !state.ctrBagSearch && (ctrNoTeam.searches || 0) < 6;
               // ticket #98: asked for (a wild battle ended, a question is about to be asked, "I caught it") – searched now,
               // whatever the address read holds; readGen67 moves to a found party that has a Pokémon new to the team
               const pc = partyCheck.current;
@@ -1391,7 +1419,8 @@ export function GameSession({ session, mode }) {
                 fc.noteParty(res.party);
                 fc.noteNames(res.party, { itemName: (m) => (typeof m.item === 'string' ? m.item : m.itemOwn ? m.itemName || '' : itemName(m.item, gen)), moveName });
                 fc.noteLocation(hereNow);
-                fc.noteBattle(seen);
+                fc.noteBattle(seen, entry.gen);
+                noteSelf(lc.see({ res: null, state: null, fight: seen, gen: entry.gen }));
                 const keys = [...res.party, ...(res.boxes || [])].map((m) => m.key);
                 if (!seenKeys) seenKeys = new Set(keys);
                 const joined = keys.filter((k) => !seenKeys.has(k));
@@ -1402,6 +1431,7 @@ export function GameSession({ session, mode }) {
                 if (ch.changed) {
                   diag('features', { status: ch.status, why: ch.why });
                   setFeatures(ch.status);
+                  setConf(lc.confidence(ch.status));
                 }
               }
               // the battle goes along: a Pokémon that falls in it gets the opponent as its cause of death; the level caps
@@ -2310,6 +2340,7 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
       ? t('play.liveHackRun', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon. The run still works: enter catches by hand.')
       : t('play.liveHackSolo', 'This ROM hack runs on an expanded engine (new Pokémon numbers and a different memory layout) that souldew can’t read reliably yet – so it shows nothing rather than wrong Pokémon.')}</span>`}
     ${ctrUpdateNote(ctrUpdate, liveState.status === 'live') && html`<span class="small muted">${ctrUpdateNote(ctrUpdate, liveState.status === 'live')}</span>`}
+    <${ConfidenceNote} conf=${conf} live=${liveState.status === 'live'} isRun=${isRun} />
     ${ballsNote && html`<p class="tiny muted balls-note" role="note">${solo ? t('play.ballsNoteSolo', 'Before your first Poké Balls nothing counts.')
       : t('play.ballsNote', 'Before your first Poké Balls nothing counts for you – only a partner’s loss still takes your linked Pokémon along.')}</p>`}
     ${groups && side === 'bottom'
@@ -2593,10 +2624,17 @@ export function ExternalFeed() {
     (async () => {
       const { T, addresses } = await liveTables();
       const { regionReader, confirmFaints } = await import('/shared/live/parse.mjs');
-      const entry = findEntry(addresses, liveInfo.game);
+      let entry = findEntry(addresses, { ...liveInfo.game, lang: gameLang(manifest.game?.id) });
       // the emulator runs another game than this run's (another generation): nothing to file
       const runGen = gameById(manifest.game?.id)?.generation;
       if (!entry || (runGen && entry.gen !== runGen)) return;
+      // Game Boy: with the run's ROM at hand, the entry as its own data confirms it (romwram.mjs gbLiveEntry – another
+      // language only with what its code confirms); without it the team's stats are checked against the app's base stats
+      if (entry.gen <= 2 && externalRun.rom) {
+        await loadRomLocations(externalRun.rom);
+        entry = gbLiveEntry(entry, romOwnNow(), addresses).entry;
+        if (!entry) return;
+      }
       if (readState.current.game !== entry.id) readState.current = { game: entry.id };
       // GBA: the ROM's own species table – a hack's other Pokémon; an expanded engine isn't read at all (see the loop above)
       let sp = null;
@@ -2607,7 +2645,7 @@ export function ExternalFeed() {
       }
       // (the ROM's types too: the Gen 3 Pokémon's abilities come with them – romtypes.mjs gbaAbilities)
       const types = entry.gen === 3 && externalRun.rom ? romOwnNow()?.types || null : null;
-      const res = readLiveParty(entry, regionReader(liveInfo.regions), (sp ? T.withSpecies(sp) : T).withRom(types ? { types } : null).withShinyOdds(shinyThreshold(manifest.shiny)), readState.current);
+      const res = readLiveParty(entry, regionReader(liveInfo.regions), (sp ? T.withSpecies(sp) : T).withRom(types ? { types } : entry.gen <= 2 && externalRun.rom ? romOwnNow() : null).withShinyOdds(shinyThreshold(manifest.shiny)), readState.current);
       if (!res?.party) return;
       const party = confirmFaints(res.party, readState.current);
       const shown = reveal.current.see(party, { speed: 1, gen: entry.gen });
