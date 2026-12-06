@@ -550,7 +550,7 @@ GBA-PK's approach injects NPC objects into game RAM per ROM revision, which brea
 | Gen 1/2 in other languages (German …) | Their headers read as the English game (the title is the same), so they get the English table – **gated by the self-check** (item 7: only the English dumps are on the table's `verified` list). Not run here (no such ROM on the test Mac): where the German RAM is laid out like the English, partners show; where not, the switch says "Unsure" |
 | Platinum (US) | **Works** (tested 19 Nov 2026, 2 players, branch `feat/30-world-ds`): partners drawn into the 3D field with their own overworld sprite from the ROM, names, followers (party icons), A → menu, Wave/emotes/rock-paper-scissors both sides – see "Gen 4 (DS)" below |
 | HeartGold / SoulSilver (US) | **Works** (HeartGold tested 19 Nov 2026, 2 players; SoulSilver has the same addresses – xMAP – untested): as Platinum, outdoors with the perspective camera, lit like the field (evening, night, caves), followers are the game's own overworld Pokémon |
-| Diamond / Pearl (US) | **Works** (tested 6 Dec 2026, Pearl ↔ Diamond and Pearl ↔ Pearl, 2 players, Route 201): partners drawn into the 3D field with their own sprite from the ROM (`hero`/`heroine`), names, followers (party icons), A → menu, Wave; the self-check passes in both games. Addresses and offsets: "Gen 4 (DS)" below. Pearl ↔ Platinum: see there |
+| Diamond / Pearl (US) | **Works** (tested 6 Dec 2026, Pearl ↔ Diamond, Pearl ↔ Pearl and Pearl ↔ Platinum, 2 players, Route 201): partners drawn into the 3D field with their own sprite from the ROM (`hero`/`heroine`), names, followers (party icons), A → menu, Wave; the self-check passes in both games. Addresses and offsets: "Gen 4 (DS)" below. Pearl ↔ Platinum: see there |
 | Gen 4 in other languages | Greyed: "Needs the English (US) version of this game" (the same maps, not the same RAM) |
 | Gen 5 | Greyed: "Not in the Gen 5 games yet" – dropped for now, see the feasibility notes below |
 | 3DS | Greyed: "Not in the 3DS games yet" – see the feasibility notes below |
@@ -657,6 +657,13 @@ player standing in Route 201 (`world-e2e.mjs --calibrate`): its bottom 5 px belo
 channel there – the grass covers the feet – against 40+ at every other offset, in three directions alike) and 13 units
 toward the camera (the depth buffer at the sprite's upper half). Platinum's 4 / 8 were measured indoors with the
 orthographic camera – outdoors they may well be D/P's; not re-measured here.
+
+**Pearl ↔ Platinum** (one family, `dppt`): tested 6 Dec 2026 in the app (`world-e2e.mjs`, Pearl US and Platinum US,
+each with a battery save on Route 201 made by a ROM-matrix plan – Platinum's first save, "Saving a lot of data…",
+needs more than 900 frames). Both read the same map key (the overworld matrix, 0x8000 | 0) and the same coordinates
+(Pearl at 120,854, Platinum at 113,854 – seven tiles apart in both pictures): each page draws the other (the player sprite from its own ROM) and the
+partner's follower, the self-check passes in both (Pearl 74/0, Platinum 16/0 samples), the switch shows "· 1 here"; A walks up
+to B, the menu opens and B sees the wave. With B gone, A's switch stays, greyed: "Tim is offline."
 
 1. **Read** (per picture through `WATCH`, 9 ranges, ~330 bytes): the matrices; `gSystem` (vblank/frame counters, the
    keys); the `FieldSystem` (heap – its pointers move with every map load, so the overlay reads them from the RAM mirror

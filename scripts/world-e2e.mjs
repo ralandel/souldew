@@ -1262,7 +1262,7 @@ async function main() {
         tombs: [{ id: 'tomb:p2:test', slot: 'p2', fam: 0, map: b.map, x: b.x - 32, y: b.y + 16, h: b.h }],
         ping: null };
       const fam = await emu(0, 'w?.state?.()?.game');
-      const famNo = { platinum_us: 21, heartgold_us: 22, soulsilver_us: 22 }[fam] || 0;
+      const famNo = { platinum_us: 21, diamond_us: 21, pearl_us: 21, heartgold_us: 22, soulsilver_us: 22 }[fam] || 0;
       data.tombs[0].fam = famNo;
       const feed = (d) => emu(0, `(w.together(${JSON.stringify(d)}), true)`);
       for (let n = 0; n < 6; n++) { await feed(data); await sleep(150); }
@@ -1394,9 +1394,12 @@ async function main() {
     const m = await until('menu opens', async () => (await world(0))?.menu, 5000).catch(() => null);
     log('menu', JSON.stringify(m));
     await shot('05-menu', 0);
-    // choose Wave (down, down, A) through the keyboard path of the overlay
+    // choose Wave (down to the emote row – its first is Wave –, then A) through the keyboard path of the overlay
+    // (by the menu's own selection: Give item and Watch come and go, so the row isn't always two steps down)
     if (m) {
-      for (const k of ['ArrowDown', 'ArrowDown']) await ev(0, `(() => { const f = document.querySelector('.console-screen iframe'); f.contentWindow.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })); })()`);
+      const key = (k) => ev(0, `(() => { const f = document.querySelector('.console-screen iframe'); f.contentWindow.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true })); })()`);
+      for (let n = 0; n < 8 && (await world(0))?.menu?.sel !== 'emote:wave'; n++) { await key('ArrowDown'); await sleep(80); }
+      log('menu at', JSON.stringify((await world(0))?.menu));
       await sleep(200);
       await shot('06-menu-wave', 0);
       await ev(0, `(() => { const f = document.querySelector('.console-screen iframe'); f.contentWindow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
@@ -1413,6 +1416,9 @@ async function main() {
       servers[1].kill();
       const why = await until('A’s switch says why', async () => ev(0, "document.querySelector('.world-why')?.textContent || null"), 120000).catch(() => null);
       log('switch after B left', JSON.stringify({ why, off: await ev(0, "!!document.querySelector('.world-toggle.is-off')") }));
+      // (a dialog over the page – closed, not answered: the screenshot shows the switch)
+      await ev(0, "document.querySelectorAll('dialog[open] .modal-x').forEach((b) => b.click()); true").catch(() => null);
+      await sleep(300);
       await shot('08-switch-why', 0);
     }
     finish(0);
