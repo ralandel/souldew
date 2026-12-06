@@ -319,6 +319,20 @@ function gen4SaveBase(m, entry, read, ctx, fam) {
   return 0;
 }
 
+/**
+ * The current map and tile as the save data in RAM keeps them (LocalFieldData's Location: map id, warp, x, z – the
+ * same words the ROM matrix's plans walk by): { map, x, z } or null. Shared World's DS self-check compares the field's
+ * own Location and the player's MapObject with it (shared/worldcheck.mjs dsCheck).
+ */
+export function gen4SaveLocation(entry, read, ctx = {}) {
+  const fam = gen4Family(entry, ctx.rom);
+  if (!fam) return null;
+  const save = gen4SaveBase({ saveDataPtrAddr: entry?.saveDataPtrAddr }, entry, read, ctx, fam);
+  if (!save) return null;
+  const b = read(save + GEN4_ENGINE[fam].mapIdOffset, 16);
+  return ok(b, 16) ? { map: u32le(b, 0), x: u32le(b, 8), z: u32le(b, 12) } : null;
+}
+
 function readGen4(m, read, maps, entry, ctx = {}) {
   const fam = gen4Family(entry, ctx.rom);
   if (!fam) return null;

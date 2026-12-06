@@ -1013,6 +1013,10 @@ ol.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column;
 .world-toggle input:checked + .world-switch::after { transform: translateX(11px); background: var(--tri); }
 .world-toggle input:focus-visible + .world-switch { outline: 2px solid var(--focus); outline-offset: 2px; }
 .world-toggle:hover .world-switch { border-color: var(--edge-hi); }
+.world-toggle.is-off { cursor: default; color: var(--ink-3); }
+.world-toggle.is-off .world-switch { opacity: .5; }
+.world-toggle.is-off:hover .world-switch { border-color: var(--edge); }
+.world-why { display: block; max-width: 30em; padding: 0 4px 2px 38px; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .ps, .ps-tab { transition: none; animation: none; } }
 /* invite by code (views/invitecode.mjs) */
 .invite-code-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

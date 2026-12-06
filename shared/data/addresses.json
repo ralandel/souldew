@@ -112,6 +112,10 @@
      "iconCount": 28,
      "iconData": "1C:590D"
     },
+    "verified": [
+     "9F7FDD53"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokered.sym (pret symbols branch)"
    }
   },
@@ -224,6 +228,10 @@
      "iconCount": 28,
      "iconData": "1C:590D"
     },
+    "verified": [
+     "D6DA8A1A"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokeblue.sym (pret symbols branch)"
    }
   },
@@ -338,6 +346,10 @@
      "iconCount": 30,
      "iconData": "1C:59BA"
     },
+    "verified": [
+     "7D527D62"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokeyellow.sym (pret symbols branch)"
    }
   },
@@ -452,6 +464,10 @@
      "mapObjectPals": "02:78AE"
     },
     "canon": "031D>0325 031E>0326 031F>0327 0320>0328 0321>0329 0322>032A 0323>032B 0324>032C 0325>032D 0326>032E 0327>032F 0328>0330 0329>0331 032A>0332 032B>0333 032C>0334 032D>0335 032E>0336 032F>0337 0330>0338 0331>0339 0332>033A 0333>033B 0334>033C 0335>033D 0336>033E 0337>033F 0338>0340 0339>0341 033A>0342 033B>0343 033C>0344 033D>0345 033E>0346 033F>0347 0340>0348 0341>0349 0342>034A 0343>034B 0344>034C 0345>034D 0346>034E 0347>034F 0348>0350 0349>0351 034A>0353 034B>0354 034C>0355 034D>0356 034E>0357 034F>0358 0350>0359 0351>035A 0352>035B 0402>0000 0B09>0B14 0B0A>0B09 0B0B>0B0A 0B0C>0B0B 0B0D>0B0C 0B0E>0B0D 0B0F>0B0E 0B10>0B0F 0B11>0B10 0B12>0B11 0B14>0B16 0B15>0B17 0B16>0B18",
+    "verified": [
+     "6BDE3C3E"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokegold.sym (pret symbols branch); canon: Gold/Silver map → Crystal’s number (pret map constants), 0 = a map Crystal doesn’t have"
    }
   },
@@ -566,6 +582,10 @@
      "mapObjectPals": "02:78AE"
     },
     "canon": "031D>0325 031E>0326 031F>0327 0320>0328 0321>0329 0322>032A 0323>032B 0324>032C 0325>032D 0326>032E 0327>032F 0328>0330 0329>0331 032A>0332 032B>0333 032C>0334 032D>0335 032E>0336 032F>0337 0330>0338 0331>0339 0332>033A 0333>033B 0334>033C 0335>033D 0336>033E 0337>033F 0338>0340 0339>0341 033A>0342 033B>0343 033C>0344 033D>0345 033E>0346 033F>0347 0340>0348 0341>0349 0342>034A 0343>034B 0344>034C 0345>034D 0346>034E 0347>034F 0348>0350 0349>0351 034A>0353 034B>0354 034C>0355 034D>0356 034E>0357 034F>0358 0350>0359 0351>035A 0352>035B 0402>0000 0B09>0B14 0B0A>0B09 0B0B>0B0A 0B0C>0B0B 0B0D>0B0C 0B0E>0B0D 0B0F>0B0E 0B10>0B0F 0B11>0B10 0B12>0B11 0B14>0B16 0B15>0B17 0B16>0B18",
+    "verified": [
+     "8AD48636"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokesilver.sym (pret symbols branch); canon: Gold/Silver map → Crystal’s number (pret map constants), 0 = a map Crystal doesn’t have"
    }
   },
@@ -696,6 +716,11 @@
      "pokemonPalettes": "02:68CE",
      "mapObjectPals": "02:7469"
     },
+    "verified": [
+     "EE6F5188",
+     "3358E30A"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pokecrystal.sym (pret symbols branch)"
    }
   },
@@ -843,6 +868,12 @@
       192
      ]
     ],
+    "verified": [
+     "F0815EE7",
+     "61641576",
+     "AEAC73E6"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, gBackupMapLayout, gTasks (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup (ROM, per revision: pokeruby.sym, pokeruby_rev1.sym, pokeruby_rev2.sym). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -990,6 +1021,12 @@
       192
      ]
     ],
+    "verified": [
+     "554DEDC4",
+     "BAFEDAE5",
+     "9CC4410E"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, gBackupMapLayout, gTasks (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup (ROM, per revision: pokesapphire.sym, pokesapphire_rev1.sym, pokesapphire_rev2.sym). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -1130,6 +1167,11 @@
       192
      ]
     ],
+    "verified": [
+     "15E1E280",
+     "CAE89464"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, gBackupMapLayout, gTasks (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup (ROM, per revision: pokeruby_de.sym; rev 1 = pokeruby_de_rev1.sym, the same addresses). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -1270,6 +1312,11 @@
       192
      ]
     ],
+    "verified": [
+     "6FCD7A98",
+     "B0C40C7C"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch pokesapphire_de.sym (pokeruby, the German Sapphire build): every RAM symbol is the German Ruby’s (gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1, gMain, gPaletteFade, sScriptContext2Enabled = sLockFieldControls, gSprites, gMapHeader, gBackupMapLayout, gTasks); ROM: CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup. The German Sapphire rev 1 ROM has these exact functions and tables at the .sym addresses (CB2_Overworld and Task_MapNamePopup byte for byte the German Ruby’s, the graphics table is also what findGraphicsTable finds), rev 0 is taken from the same .sym. Checked in the running German Sapphire rev 1, Nov 2026 (souldew 3.0 acceptance): SaveBlock1 pos = the player object’s coords −7, the camera offset mid-step, CB2_Overworld on the overworld, the lock with the START menu, the palette fade on the stairs and the door, Task_MapNamePopup on entering Route 101, the backup map = layout size +15/+14, the player’s sprite. Structs as in ruby_de."
    }
   },
@@ -1463,6 +1510,10 @@
       192
      ]
     ],
+    "verified": [
+     "1F1C08FB"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1Ptr, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, gBackupMapLayout, gTasks (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopUpWindow (ROM, per revision: pokeemerald.sym). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -1597,6 +1648,10 @@
       192
      ]
     ],
+    "verified": [
+     "34C9DF89"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "The English Emerald’s RAM table, unchanged in the German game: gObjectEvents 320 load sites, gPlayerAvatar 221, gFieldCamera 9, gSaveBlock1Ptr 1667, gMain 791, gPaletteFade 414, sLockFieldControls 18, gSprites 1572, gMapHeader 142, gBackupMapLayout 29, gTasks 2372 – every load site in the aligned German code names the English address. ROM addresses (rev 0): CB2_Overworld and Task_MapNamePopUpWindow have the English bytes (their literal-pool references map to them), gObjectEventGraphicsInfoPointers (284 entries, as in English; also what findGraphicsTable finds) and sObjectEventSpritePalettes from their references. Checked in the running German Emerald, Nov 2026 (souldew 3.0 acceptance): SaveBlock1 pos = the player object’s coords −7, the camera offset mid-step, CB2_Overworld on the overworld, sLockFieldControls with the START menu, the palette fade on the stairs and the door, Task_MapNamePopUpWindow on entering Route 101, the backup map = layout size +15/+14, the player’s sprite. Structs and avatars as in emerald_us."
    }
   },
@@ -1729,6 +1784,11 @@
       12
      ]
     ],
+    "verified": [
+     "DD88761C",
+     "84EE4776"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1Ptr, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, VMap, gTasks, sInHelpSystem, gQuestLogState (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup (ROM, per revision: pokefirered.sym, pokefirered_rev1.sym). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -1863,6 +1923,10 @@
       12
      ]
     ],
+    "verified": [
+     "1A81EEDF"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "The English game's RAM table with IWRAM from gMain on 0xB0 lower (gMain, gSaveBlock1Ptr, gFieldCamera, VMap, gTasks; sLockFieldControls below gMain and all EWRAM – gObjectEvents, gPlayerAvatar, gPaletteFade, gSprites, gMapHeader, sInHelpSystem, gQuestLogState – unchanged), as the tracker tables say (see the entry's evidence). Derived per symbol by matching the English ROM's literal-pool loads in the German ROM (22–910 load sites each, no conflicting votes) and checked in the running German game, Nov 2026: SaveBlock1 pos = the player object's coords −7, the camera offset mid-step, CB2_Overworld on the overworld, sLockFieldControls with the START menu, the palette fade at a door, Task_MapNamePopup on entering Route 1, VMap = layout size +15/+14, the player's sprite at OAM 112/56, the L help. ROM addresses per language and revision (keyed by game code): CB2_Overworld and Task_MapNamePopup have the English bytes; graphicsInfo is also what findGraphicsTable finds. French, Italian and Spanish share the RAM (untested here); their ROM addresses are learned (overworld callback) and searched (sprite tables), no map-name popup cut-out."
    }
   },
@@ -1995,6 +2059,11 @@
       12
      ]
     ],
+    "verified": [
+     "D69C96CC",
+     "DAFFECEC"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "pret symbols branch: gObjectEvents, gPlayerAvatar, gFieldCamera, gSaveBlock1Ptr, gMain, gPaletteFade, sLockFieldControls, gSprites, gMapHeader, VMap, gTasks, sInHelpSystem, gQuestLogState (RAM); CB2_Overworld, gObjectEventGraphicsInfoPointers, sObjectEventSpritePalettes, Task_MapNamePopup (ROM, per revision: pokeleafgreen.sym, pokeleafgreen_rev1.sym). Structs: include/global.fieldmap.h (ObjectEvent 0x24, PlayerAvatar, ObjectEventGraphicsInfo), src/field_camera.c (CameraObject x/y = sub-tile offset), include/palette.h (PaletteFadeControl), src/field_player_avatar.c sPlayerAvatarGfxIds (avatars: kind, male gfx id, female gfx id); src/map_name_popup.c (the popup window and its slide offset in task data[2])"
    }
   },
@@ -2129,6 +2198,10 @@
       12
      ]
     ],
+    "verified": [
+     "D12F1FDD"
+    ],
+    "verifiedNote": "CRC32 of the retail dumps this table was made for (pret symbols per revision) – any other ROM with this header (another language, a randomized or patched copy, a hack) passes the self-check first (shared/worldcheck.mjs)",
     "source": "The English game's RAM table with IWRAM from gMain on 0xB0 lower (gMain, gSaveBlock1Ptr, gFieldCamera, VMap, gTasks; sLockFieldControls below gMain and all EWRAM – gObjectEvents, gPlayerAvatar, gPaletteFade, gSprites, gMapHeader, sInHelpSystem, gQuestLogState – unchanged), as the tracker tables say (see the entry's evidence). Derived per symbol by matching the English ROM's literal-pool loads in the German ROM (22–910 load sites each, no conflicting votes) and checked in the running German game, Nov 2026: SaveBlock1 pos = the player object's coords −7, the camera offset mid-step, CB2_Overworld on the overworld, sLockFieldControls with the START menu, the palette fade at a door, Task_MapNamePopup on entering Route 1, VMap = layout size +15/+14, the player's sprite at OAM 112/56, the L help. ROM addresses per language and revision (keyed by game code): CB2_Overworld and Task_MapNamePopup have the English bytes; graphicsInfo is also what findGraphicsTable finds. French, Italian and Spanish share the RAM (untested here); their ROM addresses are learned (overworld callback) and searched (sprite tables), no map-name popup cut-out."
    }
   },
@@ -2559,6 +2632,44 @@
     "generalOffsetFromSaveBase": "0x214",
     "trainerOffset": "0x64",
     "source": "save general block in RAM (saveBase+0x214 as for the boxes); PKHeX SAV4DP Trainer1 0x64: TID +0x10, SID +0x12, badges +0x1A (bit per badge)"
+   },
+   "world": {
+    "family": "dppt",
+    "fieldSystem": "0x021C5A08",
+    "g3dGlb": "0x021CED18",
+    "system": "0x021C48B8",
+    "off": {
+     "task": "0x10",
+     "location": "0x1C",
+     "mapMatrix": "0x28",
+     "playerAvatar": "0x38",
+     "runningFieldMap": "0x64"
+    },
+    "avatar": {
+     "state": "0x18",
+     "gender": "0x1C",
+     "mapObject": "0x2C"
+    },
+    "billboardFoot": 5,
+    "billboardDepth": 13,
+    "mmodel": "data/mmodel/mmodel.narc",
+    "sprites": {
+     "walk": [
+      "hero",
+      "heroine"
+     ],
+     "bike": [
+      "cyclehero",
+      "cycleheroine"
+     ],
+     "surf": [
+      "swimhero",
+      "swimheroine"
+     ]
+    },
+    "followers": "icons",
+    "icons": "poketool/icongra/poke_icon.narc",
+    "source": "sFieldSystem 021C5A08, NNS_G3dGlb 021CED18, gSystem 021C48B8 – Pearl US and Diamond US share them (ARM9 of the same size, each address used by the same number of literals); carried over from Platinum by literal-pool fingerprints (the compat audit's sigport – checked Platinum→HeartGold first) and confirmed in the running Pearl (the G3D magic word, gSystem.frameCounter, the FieldSystem). Layouts from pret/pokediamond include/field_system.h, player_avatar.h, map_object.h, main.h: FieldSystem has no unk_20 before the camera, so from the camera on every field is 4 lower than in Platinum (Location 0x1C, map matrix 0x28, PlayerAvatar 0x38, runningFieldMap 0x64 – mapLoadType 0x6C is what field_move.c compares with 2/3); PlayerAvatar state 0x18, gender 0x1C, MapObject 0x2C; MapObject and gSystem as Platinum. Checked in the running Pearl US (6 Dec 2026, Route 201): FieldSystem.location is the save data's Location (saveData + 0x144C), the matrix 30×30 id 0, the task while the X menu is open, runningFieldMap 0 and the child program while the party screen is open, the MapObject's facing, grid and position while turning and walking. billboardFoot 5 / billboardDepth 13 measured on the player standing in Route 201 (world-e2e --calibrate: the decoded standing frame against the picture – error 15 per channel at 5, the grass covering the feet, 40+ at every other offset; the depth buffer at the sprite's upper half, three directions alike). Sprites hero/heroine, cyclehero/cycleheroine, swimhero/swimheroine in data/mmodel/mmodel.narc; icons poketool/icongra/poke_icon.narc."
    }
   },
   {
@@ -2633,6 +2744,44 @@
     "generalOffsetFromSaveBase": "0x214",
     "trainerOffset": "0x64",
     "source": "save general block in RAM (saveBase+0x214 as for the boxes); PKHeX SAV4DP Trainer1 0x64: TID +0x10, SID +0x12, badges +0x1A (bit per badge)"
+   },
+   "world": {
+    "family": "dppt",
+    "fieldSystem": "0x021C5A08",
+    "g3dGlb": "0x021CED18",
+    "system": "0x021C48B8",
+    "off": {
+     "task": "0x10",
+     "location": "0x1C",
+     "mapMatrix": "0x28",
+     "playerAvatar": "0x38",
+     "runningFieldMap": "0x64"
+    },
+    "avatar": {
+     "state": "0x18",
+     "gender": "0x1C",
+     "mapObject": "0x2C"
+    },
+    "billboardFoot": 5,
+    "billboardDepth": 13,
+    "mmodel": "data/mmodel/mmodel.narc",
+    "sprites": {
+     "walk": [
+      "hero",
+      "heroine"
+     ],
+     "bike": [
+      "cyclehero",
+      "cycleheroine"
+     ],
+     "surf": [
+      "swimhero",
+      "swimheroine"
+     ]
+    },
+    "followers": "icons",
+    "icons": "poketool/icongra/poke_icon.narc",
+    "source": "sFieldSystem 021C5A08, NNS_G3dGlb 021CED18, gSystem 021C48B8 – Pearl US and Diamond US share them (ARM9 of the same size, each address used by the same number of literals); carried over from Platinum by literal-pool fingerprints (the compat audit's sigport – checked Platinum→HeartGold first) and confirmed in the running Pearl (the G3D magic word, gSystem.frameCounter, the FieldSystem). Layouts from pret/pokediamond include/field_system.h, player_avatar.h, map_object.h, main.h: FieldSystem has no unk_20 before the camera, so from the camera on every field is 4 lower than in Platinum (Location 0x1C, map matrix 0x28, PlayerAvatar 0x38, runningFieldMap 0x64 – mapLoadType 0x6C is what field_move.c compares with 2/3); PlayerAvatar state 0x18, gender 0x1C, MapObject 0x2C; MapObject and gSystem as Platinum. Checked in the running Pearl US (6 Dec 2026, Route 201): FieldSystem.location is the save data's Location (saveData + 0x144C), the matrix 30×30 id 0, the task while the X menu is open, runningFieldMap 0 and the child program while the party screen is open, the MapObject's facing, grid and position while turning and walking. billboardFoot 5 / billboardDepth 13 measured on the player standing in Route 201 (world-e2e --calibrate: the decoded standing frame against the picture – error 15 per channel at 5, the grass covering the feet, 40+ at every other offset; the depth buffer at the sprite's upper half, three directions alike). Sprites hero/heroine, cyclehero/cycleheroine, swimhero/swimheroine in data/mmodel/mmodel.narc; icons poketool/icongra/poke_icon.narc."
    }
   },
   {
