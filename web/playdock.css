@@ -386,8 +386,10 @@ html.platform-win32 .app-native .rail-hint { left: 6px; }
 @media (prefers-reduced-motion: reduce) { .ecard.lifted { transform: none; } }
 .zcard:empty, .zpart:empty { display: none; }
 /* in the browser the sidebar's button takes the top left corner: the right side keeps the same margin, so the game stays
-   exactly in the middle of the window (the desktop app has the button on the title bar's row) */
-.frame.rail-folded:not(.app-native) .rail-open ~ .main .session.full.zl-cols:not(.is-fs) { padding-right: 58px; }
+   exactly in the middle of the window (the desktop app has the button on the title bar's row). In every layout, not
+   only the columns: the play area's width decides between columns and band, so a margin that came with the columns
+   alone made a window near the limit switch back and forth every frame */
+.frame.rail-folded:not(.app-native) .rail-open ~ .main .session.full:not(.is-fs) { padding-right: 58px; }
 .ptiles.sized { grid-template-columns: repeat(var(--cols, 1), var(--tw)); justify-content: center; align-content: start; }
 /* arranging the band: narrower cards, an empty middle stays a slim target */
 .zone.band.editing .ecard { width: 214px; }

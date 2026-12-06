@@ -472,3 +472,11 @@ test('partner frames go over as their planes – checked – and only while a wi
   assert.match(relay, /new window\.MediaStreamTrackGenerator\(\{ kind: 'video' \}\)/, 'the window plays them as a stream again');
   assert.match(relay, /document\.addEventListener\?\.\('visibilitychange', onVis\)/);
 });
+
+test('play view CSS: no margin that only one layout kind gets (it would flip columns ↔ band every frame)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../web/playdock.css', import.meta.url), 'utf8');
+  // the play area's width picks the kind (lib/playlayout.mjs playPlan) – padding on .session.full must not depend on it
+  const bad = css.split('}').filter((r) => /\.session\.full\.zl-(cols|band)[^{]*\{[^}]*padding/.test(r + '}'));
+  assert.deepEqual(bad, []);
+});
