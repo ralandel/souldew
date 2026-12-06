@@ -2093,6 +2093,7 @@
   "states.notSaved": "Non ancora salvato nel gioco",
   "states.openHint": "Tutti gli stati salvati – carica, sovrascrivi, elimina",
   "states.otherCore": "Creato con un altro core dell’emulatore – non si può caricare qui",
+  "states.fastPlayerOff": "Creato con il lettore veloce, ma ora il gioco gira nell’emulatore del browser: il lettore veloce non si è avviato (Impostazioni › Gioca). Il tuo salvataggio nel gioco è al sicuro: avvia il gioco e scegli «Continua».",
   "states.oldGb": "Questo stato salvato è stato creato con il precedente emulatore Game Boy – i tuoi salvataggi nel gioco non sono toccati",
   "states.otherGbLook": "Creato con l’altro aspetto Game Boy – cambia Impostazioni › Gioca › Aspetto Game Boy per caricarlo",
   "states.overwrite": "Sovrascrivi",

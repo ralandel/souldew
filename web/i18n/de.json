@@ -2093,6 +2093,7 @@
   "states.notSaved": "Noch nicht im Spiel gespeichert",
   "states.openHint": "Alle Savestates – laden, überschreiben, löschen",
   "states.otherCore": "Mit einem anderen Emulator-Kern erstellt – kann hier nicht geladen werden",
+  "states.fastPlayerOff": "Mit dem schnellen Player gemacht, aber das Spiel läuft gerade im Browser-Emulator – der schnelle Player ist nicht gestartet (Einstellungen › Spielen). Dein Spielstand im Spiel ist sicher: Starte das Spiel und wähle „Weiter“.",
   "states.oldGb": "Dieser Savestate stammt vom vorherigen Game-Boy-Emulator – deine Spielstände im Spiel sind davon nicht betroffen",
   "states.otherGbLook": "Mit der anderen Game-Boy-Optik gemacht – stell Einstellungen › Spielen › Game-Boy-Optik um, um ihn zu laden",
   "states.overwrite": "Überschreiben",

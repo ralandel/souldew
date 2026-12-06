@@ -2093,6 +2093,7 @@
   "states.notSaved": "Pas encore sauvegardé en jeu",
   "states.openHint": "Tous les états sauvegardés – charger, écraser, supprimer",
   "states.otherCore": "Créé avec un autre cœur d’émulateur – impossible de le charger ici",
+  "states.fastPlayerOff": "Créé avec le lecteur rapide, mais le jeu tourne en ce moment dans l’émulateur du navigateur – le lecteur rapide n’a pas démarré (Paramètres › Jouer). Ta sauvegarde en jeu est intacte : lance le jeu et choisis « Continuer ».",
   "states.oldGb": "Cet état sauvegardé a été créé avec l’ancien émulateur Game Boy – tes sauvegardes en jeu ne sont pas concernées",
   "states.otherGbLook": "Créé avec l’autre rendu Game Boy – change Paramètres › Jouer › Rendu Game Boy pour le charger",
   "states.overwrite": "Écraser",

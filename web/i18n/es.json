@@ -2093,6 +2093,7 @@
   "states.notSaved": "Aún no guardado en el juego",
   "states.openHint": "Todos los estados guardados: cargar, sobrescribir, eliminar",
   "states.otherCore": "Creado con otro núcleo de emulador; no se puede cargar aquí",
+  "states.fastPlayerOff": "Creado con el reproductor rápido, pero ahora el juego se ejecuta en el emulador del navegador: el reproductor rápido no se inició (Ajustes › Jugar). Tu partida guardada en el juego está bien: inicia el juego y elige «Continuar».",
   "states.oldGb": "Este estado guardado se creó con el emulador de Game Boy anterior; tus partidas guardadas en el juego no se ven afectadas",
   "states.otherGbLook": "Creado con el otro aspecto de Game Boy; cambia Ajustes › Jugar › Aspecto de Game Boy para cargarlo",
   "states.overwrite": "Sobrescribir",

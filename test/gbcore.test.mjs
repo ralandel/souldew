@@ -195,7 +195,9 @@ test('the play view: a Game Boy state without a core id is the previous Game Boy
   assert.equal(V.otherCoreText(undefined, V.BROWSER_GB_CORE), old);
   assert.equal(V.otherCoreText('gambatte-native', V.BROWSER_GB_CORE), old);
   assert.equal(V.otherCoreText(V.BROWSER_GB_CORE, V.BROWSER_GB_CORE), null, "mGBA's own states load");
-  assert.match(V.otherCoreText('sameboy-native', V.BROWSER_GB_CORE), /another emulator core/);
+  assert.match(V.otherCoreText('sameboy-native', V.BROWSER_GB_CORE), /fast player didn’t start/, 'a fast-player state while the browser emulator runs (ticket #64)');
+  assert.match(V.otherCoreText('melonds-native', ''), /in-game save is fine/, 'DS/GBA in the browser emulator: the fast player’s state');
+  assert.match(V.otherCoreText('melonds-native', 'mgba-native'), /another emulator core/);
   assert.equal(V.otherCoreText('', ''), null, 'GBA/DS in the browser emulator: unchanged');
   assert.match(V.otherCoreText(V.BROWSER_GB_CORE, 'sameboy-native'), /another emulator core/);
 });

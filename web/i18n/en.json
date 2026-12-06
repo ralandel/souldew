@@ -5403,6 +5403,7 @@
   "states.badges": "{n} badge|{n} badges",
   "states.delete": "Delete",
   "states.empty": "Empty",
+  "states.fastPlayerOff": "Made with the fast player, but the game runs in the browser emulator right now – the fast player didn’t start (Settings › Play). Your in-game save is fine: start the game and pick Continue.",
   "states.full": "All 8 slots are used – overwrite or delete one",
   "states.keysHint": "F5 saves to the selected slot, F8 loads it.",
   "states.lastSaved": "Last saved in-game: {when}",
