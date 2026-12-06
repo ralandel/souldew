@@ -15,7 +15,7 @@ import {
 } from '../shared/playlayouts.mjs';
 import { zonePlan, playPlan, zoneItems, gridStyle, companionShape, tileWidth, tileHeight, COLS_MIN_AREA, COL_CAP, BAND_MIN, BAND_MAX, STRIP_H, BAR_H, GAP, FOLDED } from '../web/lib/playlayout.mjs';
 import { undockPlacement, overviewPlacement, UNDOCK_SIZES, OVERVIEW_SIZE } from '../electron/guards.mjs';
-import { viewMeta, cleanRelayMessage } from '../web/lib/relaymsg.mjs';
+import { viewMeta, cleanRelayMessage, cleanReceiverMessage, RAW_FORMATS } from '../web/lib/relaymsg.mjs';
 
 const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const TB = 256 / 384; // DS screens on top of each other
@@ -450,4 +450,25 @@ test('small windows: the columns give up to their narrowest for the game bar –
   assert.equal(q.kind, 'cols');
   assert.ok(q.left >= COL_MIN && q.left < 300, `${q.left}`);
   assert.ok(1180 - 2 * q.pad - q.left - q.right - 2 * GAP >= 600);
+});
+
+test('partner frames go over as their planes – checked – and only while a window that shows them is visible', () => {
+  const data = new ArrayBuffer(256 * 384 * 3 / 2);
+  const ok = { type: 'raw', slot: 'p2', data, format: 'I420', codedWidth: 256, codedHeight: 384, w: 256, h: 384, at: 7,
+    layout: [{ offset: 0, stride: 256 }, { offset: 98304, stride: 128 }, { offset: 122880, stride: 128 }] };
+  assert.deepEqual(cleanRelayMessage(ok), { ...ok, layout: ok.layout });
+  for (const bad of [{ format: 'MJPG' }, { codedWidth: 0 }, { w: 5000 }, { data: 'x' }, { layout: [{ offset: -1, stride: 2 }] }, { layout: 'x' }, { slot: 'p7' }]) {
+    assert.equal(cleanRelayMessage({ ...ok, ...bad }), null, JSON.stringify(bad));
+  }
+  assert.ok(RAW_FORMATS.includes('NV12') && RAW_FORMATS.includes('RGBA'));
+  // what a window says: it is there and visible, hidden, gone
+  assert.deepEqual(cleanReceiverMessage({ type: 'hello', id: 'wab12cd34', visible: true }), { type: 'hello', id: 'wab12cd34', visible: true });
+  assert.deepEqual(cleanReceiverMessage({ type: 'vis', id: 'wab12cd34', visible: false }), { type: 'vis', id: 'wab12cd34', visible: false });
+  assert.deepEqual(cleanReceiverMessage({ type: 'bye', id: 'wab12cd34' }), { type: 'bye', id: 'wab12cd34' });
+  for (const bad of [null, { type: 'hello' }, { type: 'hello', id: '../x' }, { type: 'frame', id: 'wab' }]) assert.equal(cleanReceiverMessage(bad), null);
+  const relay = src('web/views/partnerrelay.mjs');
+  assert.match(relay, /const layout = await frame\.copyTo\(data\);/, 'the planes as they are – no encoding on the way');
+  assert.match(relay, /const want = watchingRef\.current && stream;/, 'no pump while no window that shows partners is visible');
+  assert.match(relay, /new window\.MediaStreamTrackGenerator\(\{ kind: 'video' \}\)/, 'the window plays them as a stream again');
+  assert.match(relay, /document\.addEventListener\?\.\('visibilitychange', onVis\)/);
 });

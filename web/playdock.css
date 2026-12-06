@@ -393,3 +393,5 @@ html.platform-win32 .app-native .rail-hint { left: 6px; }
 .zone.band.editing .ecard { width: 214px; }
 .zone.bottom.band.editing.empty { width: 150px; }
 .zone.bottom.band.editing.empty .zone-empty { padding: 8px 4px; }
+/* in the band the partners' tiles sit right next to the groups (A4/A5) – what is left stays at the far side */
+.zone.band .zcell.zc-partners .ptiles.sized { justify-content: start; }

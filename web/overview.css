@@ -32,23 +32,25 @@
   background: color-mix(in srgb, var(--shell-2) 55%, transparent); border: 1px solid var(--edge); }
 .cw-card > .sec-label { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); line-height: 1.4; }
 .cw-card.grow { flex: 1 1 auto; overflow-y: auto; }
-.cw-card.partners { flex: 1.5 1 0; min-height: 280px; }
+.cw-card.partners { flex: none; }
+.cw-wfill { min-width: 0; }
+.cw-wfill > .ptiles { justify-content: center; }
 .cw-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; }
 .cw-row { display: flex; gap: 18px; min-width: 0; min-height: 0; }
 .cw-col.side { flex: 0 0 340px; }
 .cw-grid.wide { display: grid; grid-template-columns: minmax(360px, 440px) minmax(0, 1fr); gap: 18px; height: 100%; min-height: 600px; }
 .cw-grid.wide .cw-col.left { overflow-y: auto; padding-right: 2px; }
-.cw-grid.wide .cw-row { flex: 1 1 0; min-height: 260px; }
+.cw-grid.wide .cw-row { flex: 1 1 0; min-height: 300px; }
 .cw-grid.wide .cw-row > .cw-card.grow, .cw-grid.wide .cw-col.side { overflow-y: auto; }
 .cw-grid.tall { display: flex; flex-direction: column; gap: 18px; }
 .cw-grid.tall .cw-row.top > * { flex: 1 1 0; }
-.cw-grid.tall .cw-card.partners { flex: none; height: max(300px, 34vh); }
+
 .cw-grid.tall .cw-row.bottom { align-items: flex-start; }
 .cw-grid.tall .cw-row.bottom > .grow { flex: 1 1 0; overflow: visible; }
 .cw-grid.tall .cw-col.side { flex: 1 1 0; }
 .cw-grid.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .cw-grid.one { display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; }
-.cw-card.partners.small { flex: none; height: max(240px, 38vh); }
+
 .cw-single { display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
 .cw-single.narrow { max-width: 620px; margin: 0 auto; }
 .cw-single.fill { height: 100%; }
@@ -59,3 +61,7 @@
 .cw-grid.wide .cw-row { align-items: flex-start; }
 .cw-grid.wide .cw-row > .cw-card, .cw-grid.wide .cw-row > .cw-col.side { max-height: 100%; }
 .cw-fill > .ptiles { align-content: center; min-height: 100%; }
+/* landscape, one or two tall partner pictures: the partners the column's full height, the rest beside them */
+.cw-beside { display: grid; gap: 18px; min-height: 0; height: 100%; }
+.cw-beside > .cw-card.partners.tall { min-height: 0; }
+.cw-beside > .cw-col.side { flex: none; overflow-y: auto; min-height: 0; }

@@ -192,6 +192,7 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
   const ref = useRef(null);
   const size = useSize(ref);
   const relay = useRelay();
+  const [tileAr, setTileAr] = useState(0); // the partners' pictures' aspect (PartnerTiles reports it)
   const shape = companionShape(size?.w || innerWidth, size?.h || innerHeight);
   const mine = live.mine || [];
   const battle = live.battle?.enemy ? live.battle : null;
@@ -209,7 +210,16 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
   const team = (wide) => (isRun && names
     ? groups && wide ? html`<${GroupTrack} mine=${mine} gen=${live.gen} here=${here} />` : html`<${LinkedPairs} mine=${mine} gen=${live.gen} compact=${false} />`
     : shownStatus && html`<${PartyGrid} party=${mine} gen=${live.gen} compact accent="var(--p1)" label=${t('play.yourTeam', 'Your team')} noItems=${!!live.noItems} />`);
-  const tiles = (box) => partners && html`<${PartnerTiles} link=${relay} system=${live.system} side="right" pl=${pl} box=${box} noPop />`;
+  // the partners' tiles as wide as their card and as tall as that needs – up to what the window leaves the rest
+  // (landscape: the groups' row keeps 300 px; portrait: about half the window; two columns: a bit less)
+  const winH = size?.h || innerHeight;
+  const nTiles = partners ? others.length : 0;
+  const tilesMax = Math.max(220, shape === 'wide' ? winH - 18 - 300 - 18 - 64 : shape === 'tall' ? Math.round(winH * (nTiles === 1 ? 0.62 : 0.5)) : Math.round(winH * 0.45));
+  const tiles = (box) => partners && html`<${PartnerTiles} link=${relay} system=${live.system} side="right" pl=${pl} box=${box} noPop onAr=${setTileAr} />`;
+  // landscape with one or two tall pictures (DS / 3DS screens on top of each other): over the whole width they would stay
+  // narrow – they get the column's full height instead, the groups, graveyard and run go beside them
+  const besideW = shape === 'wide' && nTiles > 0 && nTiles <= 2 && tileAr > 0 && tileAr < 1
+    ? Math.round(nTiles * (14 + Math.max(0, winH - 18 - 58 - 36) * tileAr) + (nTiles - 1) * 8 + 28) : 0;
   const graves = isRun && !together && html`<${GravesTab} readOnly />`;
   const badges = isRun && names ? slotsOf(manifest).map((s) => ({ s, n: liveOf(doc, s)?.badges })).filter((x) => Number.isInteger(x.n)) : [];
   const runCard = isRun && (badges.length > 0 || groups) && html`<${Card} icon="heart" label=${t('undock.run', 'Run')} cls="run">
@@ -223,7 +233,21 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
   else if (GROUP === 'battle') body = html`<div class="cw-single narrow">${battleEl}</div>`;
   else if (GROUP === 'team') body = html`<div class="cw-single">${screen(shape === 'wide' || shape === 'two')}</div>`;
   else if (GROUP === 'partners') body = html`<div class="cw-single fill"><${Fill} render=${tiles} /></div>`;
-  else if (shape === 'wide') {
+  else if (shape === 'wide' && besideW) {
+    body = html`<div class="cw-grid wide">
+      <div class="cw-col left">
+        <${Card} icon="map" label=${t('undock.placeRules', 'Place and rules')}>${place}${cap}<//>
+        <${Card} icon="bolt" label=${cardLabel('battle')} cls=${battle ? 'grow' : ''}>${battleEl}<//>
+      </div>
+      <div class="cw-beside" style=${`grid-template-columns:minmax(0, ${besideW}px) minmax(320px, 1fr)`}>
+        <${Card} icon="eye" label=${cardLabel('partners')} cls="partners tall"><${Fill} render=${tiles} /><//>
+        <div class="cw-col side">
+          <${Card} icon="link" label=${cardLabel('team', groupCtx)}>${screen(false)}<//>
+          ${graves && html`<${Card} icon="grave" label=${t('board.graves', 'Graveyard')}>${graves}<//>`}${runCard}
+        </div>
+      </div>
+    </div>`;
+  } else if (shape === 'wide') {
     // C2: left the column to read while playing; right the partners big (the one loud thing), the groups, graveyard and
     // run under them
     body = html`<div class="cw-grid wide">
@@ -232,7 +256,7 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
         <${Card} icon="bolt" label=${cardLabel('battle')} cls=${battle ? 'grow' : ''}>${battleEl}<//>
       </div>
       <div class="cw-col right">
-        ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners"><${Fill} render=${tiles} /><//>`}
+        ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners"><${WidthFill} render=${tiles} maxH=${tilesMax} /><//>`}
         <div class="cw-row">
           <${Card} icon="link" label=${cardLabel('team', groupCtx)} cls="grow">${screen(true)}<//>
           ${(graves || runCard) && html`<div class="cw-col side">${graves && html`<${Card} icon="grave" label=${t('board.graves', 'Graveyard')}>${graves}<//>`}${runCard}</div>`}
@@ -243,7 +267,7 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
     // C3: place | cap on top, the partners over the whole width, battle | groups + graveyard under them
     body = html`<div class="cw-grid tall">
       <div class="cw-row top"><${Card} icon="map" label=${cardLabel('place')}>${place}<//>${cap && html`<${Card} icon="badge" label=${cardLabel('cap')}>${cap}<//>`}</div>
-      ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners"><${Fill} render=${tiles} /><//>`}
+      ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners"><${WidthFill} render=${tiles} maxH=${tilesMax} /><//>`}
       <div class="cw-row bottom">
         <${Card} icon="bolt" label=${cardLabel('battle')} cls="grow">${battleEl}<//>
         <div class="cw-col side">
@@ -259,13 +283,20 @@ function Body({ live, isRun, names, groups, groupCtx, together, others, panelPre
         <${Card} icon="bolt" label=${cardLabel('battle')}>${battleEl}<//>
       </div>
       <div class="cw-col">
-        ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners small"><${Fill} render=${tiles} /><//>`}
+        ${partners && html`<${Card} icon="eye" label=${cardLabel('partners')} cls="partners small"><${WidthFill} render=${tiles} maxH=${tilesMax} /><//>`}
         <${Card} icon="link" label=${cardLabel('team', groupCtx)}>${screen(false)}<//>
         ${graves && html`<${Card} icon="grave" label=${t('board.graves', 'Graveyard')}>${graves}<//>`}${runCard}
       </div>
     </div>`;
   }
   return html`<div class="cw-body" ref=${ref}>${body}</div>`;
+}
+
+/** Measures its own width and draws render({ w, h: maxH }) – the tiles take the width, their height follows. */
+function WidthFill({ render: draw, maxH }) {
+  const ref = useRef(null);
+  const box = useSize(ref);
+  return html`<div class="cw-wfill" ref=${ref}>${box && box.w > 0 && draw({ w: box.w, h: maxH })}</div>`;
 }
 
 /** Measures its own box and draws render({ w, h }) in it (the partners' tiles as big as the room allows). */

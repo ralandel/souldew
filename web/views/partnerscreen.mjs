@@ -296,19 +296,24 @@ function readCrop() {
  *              player switches (the switch in the tile, remembered on this computer); off: both screens unless switched
  *   noPop    – no "Open in a window" (the tiles are in a window of their own already)
  */
-export function PartnerTiles({ link, system, side, pl, box = null, below = null, cropAuto = false, noPop = false }) {
+export function PartnerTiles({ link, system, side, pl, box = null, below = null, cropAuto = false, noPop = false, onAr = null }) {
   const docked = pl.others.filter((s) => !pl.popped(s));
   const away = pl.others.filter((s) => pl.popped(s));
   const { views, measured, measure, watchers } = useViews(link, docked);
   const [cropPref, setCropPref] = useState(readCrop);
   const rps = rpsFor(link); // (rock-paper-scissors from a partner's tile: lib/worldrps.mjs)
   const now = Date.now();
-  if (!pl.others.length) return null;
   const infos = Object.fromEntries(docked.map((s) => [s, viewInfo(views[s], system, measured[s], now)]));
   // a stacked picture (taller than wide: two screens) shows its top screen only – the top half, at twice the aspect
   const cropTop = cropPref ? cropPref === 'top' : cropAuto && docked.length >= 2;
   const arShown = (s) => (cropTop && infos[s].ar < 1 ? infos[s].ar * 2 : infos[s].ar);
   const ar = docked.length ? Math.min(...docked.map(arShown)) : 1;
+  // (the narrowest picture's aspect, for a page that lays itself out around the tiles – the companion window)
+  const arKey = docked.length ? Math.round(Math.min(...docked.map(arShown)) * 100) / 100 : 0;
+  useEffect(() => {
+    if (onAr && arKey) onAr(arKey);
+  }, [arKey]);
+  if (!pl.others.length) return null;
   const cols = side === 'bottom' ? docked.length : tileColumns(docked.length, ar, box || { w: 300, h: Infinity });
   // a box with a height (a column the tiles fill, the band, a window of their own): tiles as wide as still fits it
   const tw = side !== 'bottom' && box?.h > 0 && box?.w > 0 && docked.length ? tileWidth(docked.length, cols, ar, box) : 0;
