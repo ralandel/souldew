@@ -166,6 +166,13 @@ export const wagerGame = (id) => /^pokemon-(red|blue|yellow|gold|silver|crystal|
  */
 export const wagerNeedsEnglish = (id) => !wagerGame(id) && /-(eu|de|fr|es|it|jp)$/.test(String(id || '')) && wagerGame(String(id).replace(/-(eu|de|fr|es|it|jp)$/, ''));
 
+/**
+ * Why a game's link battles go without a wager when the run's rule allows one – null: they can have one. 'language'
+ * (the English version reads the money), 'game' (souldew doesn't read this game's money). The play view says it next
+ * to the Battle button instead of leaving the wager out silently.
+ */
+export const wagerWhy = (id) => (wagerGame(id) ? null : wagerNeedsEnglish(id) ? 'language' : 'game');
+
 /** The battle formats a link battle can be (picked in the game; the invite names it): per system and seats. */
 export function battleFormats(system, seats) {
   if (seats === 4) return system === 'gba' ? ['multi'] : []; // (a Gen 3 multi battle – four DS players in the Union Room may battle in pairs)

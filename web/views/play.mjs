@@ -8,7 +8,7 @@ import { t, ago } from '../lib/i18n.mjs';
 import { api } from '../lib/api.mjs';
 import { serverErrorText } from '../lib/errors.mjs';
 import { gameById, gameTitle, speciesName, hackById, itemName, moveName } from '../lib/data.mjs';
-import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
+import { players as getPlayers, live, othersOf, runMode, runSection, runStateId, isTogether, togetherGames, missedQuestion, openAreas, markMissed, locationChoices, areaForCatch, genOfRun, profileOf, rules as getRules, logCheat, logWagerPaid, slotsOf, levelCap, pairState, areaName, dupeOf, areaForPlace, encounter, beforeBalls } from '../lib/run.mjs';
 import { findEntry, readLiveParty, readLiveBattle, playerBattle, withBattleHp, confirmFaints, inBattleFlag, LiveTables, expandedEntry, battleEndUnsure } from '/shared/live/parse.mjs';
 import { systemGeneration } from '/shared/romid.mjs';
 import { applyCheat, cheatsFor, cheatBlock, cheatAllowed, bagLayoutKey, CHEATS, readBalls, zCrystals, locateCtrBag, moneyMax } from '/shared/live/cheats.mjs';
@@ -44,7 +44,10 @@ import { FfScaleWatch } from '../lib/ffhint.mjs';
 import { MissedTracker, openQuestions, queueQuestions, dropQuestion, missedWait, RECHECK_READS } from '../lib/missed.mjs';
 import { gpuBackends } from '/shared/gpu.mjs';
 import { CTR_LAYOUTS, ctrLayoutAspect } from '/shared/ctrlayout.mjs';
-import { SharedWorld, WorldToggle, WORLD_SYSTEMS, worldEnabled, setWorldEnabled, followEnabled, setFollowEnabled } from '../lib/sharedworld.mjs';
+import { SharedWorld, WorldToggle, WORLD_SYSTEMS, worldEnabled, setWorldEnabled, followEnabled, setFollowEnabled, worldWhyText } from '../lib/sharedworld.mjs';
+import { worldWhy, worldWhySlots } from '/shared/worldwhy.mjs';
+import { worldFamily } from '/shared/playtogether.mjs';
+import { builtGameOf } from '/shared/restart.mjs';
 import { rpsFor } from '../lib/worldrps.mjs';
 import { leadOf } from '/shared/worldicons.mjs';
 import { linkAllowed, linkedText, reasonText as linkReason, linkUnavailable, LinkBar, LINK_ASKS } from './linkplay.mjs';
@@ -1879,12 +1882,12 @@ export function GameSession({ session, mode }) {
   // Shared World (docs/MULTIPLAYER.md › 9, lib/sharedworld.mjs): the partners walk in this game when they're on the
   // same map – never in a link session, a solo run or a game without the tables (the player page checks the ROM)
   const worldOk = isRun && !solo && !target.link && WORLD_SYSTEMS.includes(target.system) && !!link && others.length > 0;
-  // (a DS game in another language – found by its family, its party searched for: the Shared World's tables are the
-  // English version's; the switch isn't there, a line says why – a French Platinum's players didn't see each other)
-  const worldLanguage = (e) => !!e?.scanOnly && !!e.world && e.platform === 'nds';
+  // the switch itself is there in every run with partners: where Shared World can't work it is greyed with the reason
+  // (shared/worldwhy.mjs) – another language, a hack, Gen 5, a partner offline or in another game, a trade running …
+  const worldShow = isRun && !solo && !!link && others.length > 0;
   const [worldOn, setWorldOnState] = useState(() => worldEnabled(target.runId));
   const [worldNear, setWorldNear] = useState(0);
-  const [worldSupported, setWorldSupported] = useState(false); // the player page knows this game's memory
+  const [worldPage, setWorldPage] = useState(null); // what the player page found: { ok (a table), why } – null: not yet
   const [worldOwnFollow, setWorldOwnFollow] = useState(true); // (HeartGold/SoulSilver walk your Pokémon themselves)
   const worldRef = useRef(null);
   const setWorldOn = (on) => {
@@ -1903,6 +1906,8 @@ export function GameSession({ session, mode }) {
   const worldLead = worldOk ? leadOf(myParty) : null;
   const leadKey = JSON.stringify(worldLead);
   const linkIdle = !linkPlay || linkPlay.phase === 'idle' || linkPlay.phase === 'ended';
+  // (a trade or battle running: nobody is drawn – the switch says why)
+  const worldLinkBusy = !!target.link || !linkIdle;
   const worldPlayers = {};
   const worldActions = {};
   if (worldOk && names) {
@@ -1927,11 +1932,11 @@ export function GameSession({ session, mode }) {
       if (tg?.battleOf(s)) worldActions[s].watch = true;
     }
   }
-  const worldKey = JSON.stringify([worldPlayers, worldActions, worldOn]);
+  const worldKey = JSON.stringify([worldPlayers, worldActions, worldOn, worldLinkBusy]);
   useEffect(() => {
     if (!worldOk) return undefined;
     const w = new SharedWorld({
-      sync: link, me, frame: () => frame.current, onNear: setWorldNear, onSupported: (ok, o) => (setWorldSupported(ok), setWorldOwnFollow(o?.follow !== false)), rps: rpsFor(link), lead: worldLead, follow: followOn,
+      sync: link, me, frame: () => frame.current, onNear: setWorldNear, onSupported: (ok, o) => (setWorldPage({ ok, why: o?.why ?? null }), setWorldOwnFollow(o?.follow !== false)), rps: rpsFor(link), lead: worldLead, follow: followOn,
       onAction: async (kind, slot) => {
         if (kind === 'rps-limit') return void toast({ kind: 'soul', title: t('world.rps', 'Rock-paper-scissors'), text: t('rps.limit', 'Not so fast – try again in a few seconds.') });
         if (kind.startsWith('rps-')) return;
@@ -1952,7 +1957,7 @@ export function GameSession({ session, mode }) {
     };
   }, [worldOk, link, me]);
   useEffect(() => {
-    worldRef.current?.update({ players: worldPlayers, actions: worldActions, enabled: worldOn, lead: worldLead, follow: followOn });
+    worldRef.current?.update({ players: worldPlayers, actions: worldActions, enabled: worldOn && !worldLinkBusy, lead: worldLead, follow: followOn });
   }, [worldKey, worldOk, leadKey, followOn]);
   const watchPartnerRef = useRef(null);
   watchPartnerRef.current = watchPartner;
@@ -1975,8 +1980,14 @@ export function GameSession({ session, mode }) {
   const runRules = isRun && doc && manifest ? getRules(doc, manifest) : null;
   const cheatIds = cheatGame ? cheatGame.split(',') : []; // this game's (cheatsFor)
   const allowedHere = (id) => !isRun || (!!runRules && cheatAllowed(runRules, id));
+  // (no cheats for this game: said why – a hack, another language, a game souldew doesn't read, or not read yet)
+  const cheatEntry = liveRef.current?.entry || null;
+  const cheatNone = liveState.status === 'hack' || cheatEntry?.hack ? t('cheat.whyHack', 'Not available for this ROM hack.')
+    : cheatEntry?.scanOnly ? t('cheat.whyLanguage', 'Not available in this language of the game yet – the English (US) version has them.')
+      : liveState.status === 'searching' && !cheatEntry ? t('cheat.waiting', 'Available once live tracking has found your team.')
+        : t('cheat.unsupported', 'Not available for this game.');
   const cheatWhyOf = (id) => ({
-    unsupported: t('cheat.unsupported', 'Not available for this game.'),
+    unsupported: cheatNone,
     off: t('cheat.off', 'Cheats are off in this run’s rules.'),
     linked: t('cheat.linked', 'Not during a link session – every player’s game has to stay the same.'),
     waiting: t('cheat.waiting', 'Available once live tracking has found your team.'),
@@ -2296,11 +2307,20 @@ ${!target.link && html`          ${btn(paused ? 'resume' : 'pause', t('keys.paus
   const battleEl = battle?.enemy && html`<${BattlePanel} battle=${battle} mine=${myParty} gen=${gameGen} game=${liveGame} isRun=${isRun}
     collapsed=${panelPrefs.collapsed} onPrefs=${setPanelPrefs} hitsOpen=${panelPrefs.hits} noMoves=${features?.moves === 'no'} />`;
   const groups = isRun && names && !solo && !isTogether(manifest);
+  // why the Shared World switch is greyed (shared/worldwhy.mjs) – partners: online, and whether their game has these maps
+  const worldGames = isRun && manifest && isTogether(manifest) ? togetherGames(doc, manifest, me) : null;
+  const famOf = (id) => (id ? worldFamily({ id, root: gameById(id)?.variantOf || id }) : null);
+  const myFam = worldGames ? worldFamily(worldGames[me]) : famOf(builtGameOf(manifest, me));
+  const worldPartners = worldShow ? others.map((s) => {
+    const fam = worldGames ? worldFamily(worldGames[s]) : famOf(builtGameOf(manifest, s));
+    return { slot: s, online: !!onlineSlots?.has(s), same: myFam && fam ? myFam === fam : null };
+  }) : [];
+  const worldWhyNow = worldShow ? worldWhy({ system: target.system, gen: gameGen, page: worldOk ? worldPage : null, linkBusy: worldLinkBusy, partners: worldPartners }) : null;
   const teamEl = html`
     <${LiveStatus} status=${liveState.status} phase=${phase} names=${names} me=${me} others=${others}
       onResync=${isRun && !isTogether(manifest) && ['live', 'searching'].includes(liveState.status) ? resync : null}
-      extra=${html`${worldOk && worldSupported && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} follow=${followOn} onFollow=${worldOwnFollow ? setFollowOn : null} />`}
-        ${worldOk && !worldSupported && worldLanguage(liveRef.current?.entry) && html`<span class="tiny muted">${t('world.needsEnglish', 'Showing partners in your game needs the English (US) version of this game – the other languages keep their memory elsewhere. Trading and battling in the Union Room work in every language.')}</span>`}
+      extra=${html`${worldShow && html`<${WorldToggle} on=${worldOn} onChange=${setWorldOn} live=${worldNear} why=${worldWhyNow ? worldWhyText(worldWhyNow, worldWhySlots(worldWhyNow, worldPartners).map((s) => names?.[s]?.name || s.toUpperCase())) : ''}
+          note=${worldPage?.why === 'checking' ? t('world.checking', 'checking where you stand …') : ''} follow=${followOn} onFollow=${worldOwnFollow && worldPage?.ok && worldPage.why !== 'unsafe' ? setFollowOn : null} />`}
         ${ownGame && html`<${PingButton} />`}`} />
     ${liveState.status === 'unsupported' && html`<span class="small muted">${isRun
       ? t('play.liveUnsupportedRun', 'This ROM isn’t in the memory table (other language or a hack with a changed layout). The run still works – enter catches by hand.')
